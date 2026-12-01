@@ -207,66 +207,123 @@ window.Tidepost.ATMOSPHERES = [
  */
 window.Tidepost.COMPANION_LANTERNS = [
   {
-    id: "companion-1",
-    ritual: "keep",
-    pigment: "beeswax",
-    recipient: "For a Tuesday in autumn",
-    message: "My dad still leaves the porch light on whenever I drive home late, even though I am thirty-one and have my own keys.",
-    stamp: "Fellow traveler · Inner cove",
-    isCompanion: true
-  },
-  {
-    id: "companion-2",
+    id: "seed-1",
     ritual: "unsaid",
-    pigment: "persimmon",
-    recipient: "For Grandmother",
-    message: "I finally learned how to make your broth without calling you halfway through. It tastes almost right, except the kitchen is too quiet.",
-    stamp: "Fellow traveler · Middle channel",
-    isCompanion: true
+    pigment: "beeswax",
+    recipient: "For the one who walked me home",
+    message: "I still look up whenever the sky turns dark after rain and think of you walking beside me under the streetlights. You never tried to be loud about caring, yet somehow you turned the dullest evenings into something golden I still carry.",
+    stamp: "Fellow traveler · Inner cove",
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 3,
+    song: {
+      provider: "deezer",
+      id: "3128096",
+      title: "Yellow",
+      artist: "Coldplay",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/970dce98eeea6729244c0ae71707a83d/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/3128096",
+      lyric: "Look at the stars, look how they shine for you"
+    }
   },
   {
-    id: "companion-3",
+    id: "seed-2",
+    ritual: "keep",
+    pigment: "persimmon",
+    recipient: "For my favorite person",
+    message: "Love stopped feeling like fireworks to me the day I realized my favorite part of the week is just sitting next to you in quiet traffic with groceries in the backseat. If I get to grow old alongside that kind of ordinary peace, it is more than enough.",
+    stamp: "Fellow traveler · Middle channel",
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 5,
+    song: {
+      provider: "deezer",
+      id: "2801558052",
+      title: "BIRDS OF A FEATHER",
+      artist: "Billie Eilish",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2801558052",
+      lyric: "I want you to stay 'til I'm in the grave"
+    }
+  },
+  {
+    id: "seed-3",
+    ritual: "unsaid",
+    pigment: "plum",
+    recipient: "For the friend I never told",
+    message: "Every time you laugh and nudge my shoulder, I rehearse telling you that it has been you from the very beginning. I keep swallowing the words because I would rather have you in my life quietly than risk losing the warmth between us.",
+    stamp: "Fellow traveler · Inner cove",
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 4,
+    song: {
+      provider: "deezer",
+      id: "2238153377",
+      title: "From The Start",
+      artist: "Laufey",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/497515366a19189203786c2315eb6609/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2238153377",
+      lyric: "Don't you notice how I get quiet when there's no one else around?"
+    }
+  },
+  {
+    id: "seed-4",
+    ritual: "keep",
+    pigment: "seasalt",
+    recipient: "For the nights I learned to stay",
+    message: "So many plans slipped through my fingers this year, and for a long time I felt empty-handed. Tonight under this crescent moon, it finally sank in that the tenderness I still know how to give cannot be taken away from me.",
+    stamp: "Fellow traveler · Middle channel",
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 2,
+    song: {
+      provider: "deezer",
+      id: "2365569495",
+      title: "My Love Mine All Mine",
+      artist: "Mitski",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/db69f7d3ea280f1155256705735648cd/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2365569495",
+      lyric: "Nothing in the world belongs to me, but my love, mine, all mine"
+    }
+  },
+  {
+    id: "seed-5",
     ritual: "keep",
     pigment: "celadon",
-    recipient: "",
-    message: "The shelter cat who hid behind the washing machine for three weeks fell asleep on my shoe tonight. I did not move my foot for forty minutes.",
+    recipient: "For anyone carrying too much tonight",
+    message: "When you give everything you have and still come up short, the exhaustion sits deeper than sleep can reach. If you are reading this on a heavy night, you do not have to hold it all together right now — let one small light keep watch while you rest.",
     stamp: "Fellow traveler · Inner cove",
-    isCompanion: true
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 6,
+    song: {
+      provider: "deezer",
+      id: "3106505",
+      title: "Fix You",
+      artist: "Coldplay",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/8a1a3e7c5e46b5f763328d95431ac19a/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/3106505",
+      lyric: "Lights will guide you home, and ignite your bones"
+    }
   },
   {
-    id: "companion-4",
-    ritual: "unsaid",
-    pigment: "seasalt",
-    recipient: "For the friend I drifted from",
-    message: "Every time it starts raining hard in the afternoon, I still think of us sharing one broken umbrella outside the train station and laughing until our ribs hurt.",
-    stamp: "Fellow traveler · Middle channel",
-    isCompanion: true
-  },
-  {
-    id: "companion-5",
-    ritual: "keep",
-    pigment: "plum",
-    recipient: "For myself next winter",
-    message: "You survived the hardest year of your life and still remembered to water the basil on the windowsill. That counts for more than you think.",
-    stamp: "Fellow traveler · Inner cove",
-    isCompanion: true
-  },
-  {
-    id: "companion-6",
+    id: "seed-6",
     ritual: "unsaid",
     pigment: "beeswax",
-    recipient: "For Mr. Tan from 10th grade",
-    message: "You wrote 'keep writing, you notice things other people miss' in the margin of a paper I almost threw away. I still keep that page in a folder.",
+    recipient: "For an older version of us",
+    message: "Even though our paths curved in different directions, I never stopped hoping you wake up on quiet mornings and feel genuinely glad to be where you are. Some people leave your daily life and still keep a warm corner of your heart forever.",
     stamp: "Fellow traveler · Middle channel",
-    isCompanion: true
-  },
-  {
-    id: "companion-7",
-    ritual: "keep",
-    pigment: "persimmon",
-    recipient: "",
-    message: "A stranger on the bus handed me a tissue without making it awkward when I was trying not to cry. I hope their tea is always the right temperature.",
-    stamp: "Fellow traveler · Inner cove",
-    isCompanion: true
+    isCompanion: true,
+    isSeed: true,
+    witnessCount: 3,
+    song: {
+      provider: "deezer",
+      id: "1893468537",
+      title: "Happiness",
+      artist: "Rex Orange County",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/941d45a4053e55a13bc2c55e7f72de1e/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/1893468537",
+      lyric: "I'll be the one that stays 'til the end"
+    }
   }
 ];

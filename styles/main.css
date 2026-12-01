@@ -1802,12 +1802,16 @@ body.is-quiet-view .quiet-restore:hover {
   transition: background-color var(--duration-fast) ease;
 }
 
-.paper-btn-primary:hover {
+.paper-btn-primary:hover:not(:disabled) {
   background: #293847;
 }
 
-.paper-btn-primary.is-sent {
+.paper-btn-primary.is-sent,
+.paper-btn-primary:disabled {
   background: var(--accent-celadon);
+  color: var(--surface-paper);
+  opacity: 0.88;
+  cursor: default;
 }
 
 .paper-btn-secondary {

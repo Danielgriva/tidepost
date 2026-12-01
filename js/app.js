@@ -18,6 +18,8 @@
   } = window.Tidepost;
 
   const OWNERS_KEY = "tidepost.owners.v1";
+  const WITNESSED_KEY = "tidepost.witnessed.v1";
+  const CLIENT_ID_KEY = "tidepost.clientId.v1";
   const PREFS_KEY = "tidepost.prefs.v1";
   const LOCAL_FALLBACK_KEY = "tidepost.harbor.v1";
   const RING_CIRCUMFERENCE = 2 * Math.PI * 22; // r=22 -> 138.23
@@ -32,6 +34,8 @@
   const state = {
     publicLanterns: [],
     ownerTokens: {},
+    witnessedIds: {},
+    clientId: "",
     showSeededCompany: true,
     soundEnabled: false,
     userToggledSound: false,
@@ -61,6 +65,22 @@
     } catch (_) { }
 
     try {
+      const witnessed = JSON.parse(localStorage.getItem(WITNESSED_KEY) || "{}");
+      if (witnessed && typeof witnessed === "object") state.witnessedIds = witnessed;
+    } catch (_) { }
+
+    try {
+      let cid = localStorage.getItem(CLIENT_ID_KEY) || "";
+      if (!cid) {
+        cid = `tp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+        localStorage.setItem(CLIENT_ID_KEY, cid);
+      }
+      state.clientId = cid;
+    } catch (_) {
+      state.clientId = `tp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    try {
       const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
       if (typeof prefs.showSeededCompany === "boolean") {
         state.showSeededCompany = prefs.showSeededCompany;
@@ -72,6 +92,16 @@
     try {
       localStorage.setItem(OWNERS_KEY, JSON.stringify(state.ownerTokens));
     } catch (_) { }
+  }
+
+  function saveWitnessedIds() {
+    try {
+      localStorage.setItem(WITNESSED_KEY, JSON.stringify(state.witnessedIds));
+    } catch (_) { }
+  }
+
+  function hasWitnessed(lanternId) {
+    return Boolean(lanternId && state.witnessedIds[lanternId]);
   }
 
   function savePrefs() {
@@ -466,7 +496,7 @@
             renderWitnessEcho(witnessCount);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     });
 
     source.addEventListener("lantern:whispered", (e) => {
@@ -481,7 +511,7 @@
         ) {
           loadAuthorWhispers(id);
         }
-      } catch (_) {}
+      } catch (_) { }
     });
 
     source.addEventListener("lantern:released", (e) => {
@@ -1281,7 +1311,7 @@
       try {
         await navigator.clipboard.writeText(text);
         return true;
-      } catch (_) {}
+      } catch (_) { }
     }
     try {
       const ta = document.createElement("textarea");
@@ -1401,7 +1431,7 @@
           renderAuthorWhispersList(lanternId, []);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   async function handleSendWhisper() {
@@ -1497,7 +1527,7 @@
           const data = await res.json();
           if (data.lantern) target = data.lantern;
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     if (target) {
@@ -1539,8 +1569,11 @@
     // Witness echo line
     renderWitnessEcho(lantern.witnessCount || 0);
 
-    els.readerWitnessBtn.classList.remove("is-sent");
-    els.readerWitnessLabel.textContent = "Send warm light";
+    const alreadyWitnessed = hasWitnessed(lantern.id);
+    els.readerWitnessBtn.classList.toggle("is-sent", alreadyWitnessed);
+    els.readerWitnessBtn.disabled = alreadyWitnessed;
+    els.readerWitnessBtn.setAttribute("aria-disabled", String(alreadyWitnessed));
+    els.readerWitnessLabel.textContent = alreadyWitnessed ? "Warm light sent" : "Send warm light";
     els.readerWitnessBtn.hidden = Boolean(lantern.released);
     els.readerCopyLinkBtn.hidden = Boolean(lantern.noTrace || lantern.released);
     els.readerCopyLinkLabel.textContent = "Copy link";
@@ -1589,17 +1622,29 @@
   function handleWitnessClick() {
     const lantern = state.activeReaderLantern;
     if (!lantern) return;
+    if (hasWitnessed(lantern.id)) {
+      showToast("You already sent warm light to this lantern.");
+      return;
+    }
+
+    state.witnessedIds[lantern.id] = true;
+    saveWitnessedIds();
+
     els.readerWitnessBtn.classList.add("is-sent");
-    els.readerWitnessLabel.textContent = "Light sent";
+    els.readerWitnessBtn.disabled = true;
+    els.readerWitnessBtn.setAttribute("aria-disabled", "true");
+    els.readerWitnessLabel.textContent = "Warm light sent";
     audio.playWitness();
     // Golden ripple animation plays ONLY locally on the clicker's own screen!
     harbor.sendWitnessLight(lantern.id);
 
     if (isServerBacked && !lantern.noTrace) {
       fetch(`/api/lanterns/${encodeURIComponent(lantern.id)}/witness`, {
-        method: "POST"
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: state.clientId })
       })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => r.json().catch(() => null))
         .then((data) => {
           if (data && typeof data.witnessCount === "number") {
             lantern.witnessCount = data.witnessCount;
@@ -1609,7 +1654,7 @@
             renderWitnessEcho(data.witnessCount);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     setTimeout(() => {

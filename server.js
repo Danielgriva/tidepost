@@ -64,103 +64,241 @@ const MIME_TYPES = {
 };
 
 const SEED_LANTERNS = [
+  // Quiet Company lanterns (shown when "Quiet company" is ON)
   {
     id: "seed-1",
-    ritual: "keep",
+    ritual: "unsaid",
     pigment: "beeswax",
-    recipient: "For a Tuesday in autumn",
+    recipient: "For the one who walked me home",
     message:
-      "My dad still leaves the porch light on whenever I drive home late, even though I am thirty-one and have my own keys.",
+      "I still look up whenever the sky turns dark after rain and think of you walking beside me under the streetlights. You never tried to be loud about caring, yet somehow you turned the dullest evenings into something golden I still carry.",
     createdAt: "2026-11-24T13:15:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 3,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "3128096",
+      title: "Yellow",
+      artist: "Coldplay",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/970dce98eeea6729244c0ae71707a83d/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/3128096",
+      lyric: "Look at the stars, look how they shine for you"
+    }
   },
   {
     id: "seed-2",
-    ritual: "unsaid",
+    ritual: "keep",
     pigment: "persimmon",
-    recipient: "For Grandmother",
+    recipient: "For my favorite person",
     message:
-      "I finally learned how to make your broth without calling you halfway through. It tastes almost right, except the kitchen is too quiet.",
+      "Love stopped feeling like fireworks to me the day I realized my favorite part of the week is just sitting next to you in quiet traffic with groceries in the backseat. If I get to grow old alongside that kind of ordinary peace, it is more than enough.",
     createdAt: "2026-11-25T15:40:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 5,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "2801558052",
+      title: "BIRDS OF A FEATHER",
+      artist: "Billie Eilish",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/5d284b31cb9ddeb1a0c79aede5a94e1c/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2801558052",
+      lyric: "I want you to stay 'til I'm in the grave"
+    }
   },
   {
     id: "seed-3",
-    ritual: "keep",
-    pigment: "celadon",
-    recipient: "",
+    ritual: "unsaid",
+    pigment: "plum",
+    recipient: "For the friend I never told",
     message:
-      "The shelter cat who hid behind the washing machine for three weeks fell asleep on my shoe tonight. I did not move my foot for forty minutes.",
+      "Every time you laugh and nudge my shoulder, I rehearse telling you that it has been you from the very beginning. I keep swallowing the words because I would rather have you in my life quietly than risk losing the warmth between us.",
     createdAt: "2026-11-26T14:20:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 4,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "2238153377",
+      title: "From The Start",
+      artist: "Laufey",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/497515366a19189203786c2315eb6609/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2238153377",
+      lyric: "Don't you notice how I get quiet when there's no one else around?"
+    }
   },
   {
     id: "seed-4",
-    ritual: "unsaid",
+    ritual: "keep",
     pigment: "seasalt",
-    recipient: "For the friend I drifted from",
+    recipient: "For the nights I learned to stay",
     message:
-      "Every time it starts raining hard in the afternoon, I still think of us sharing one broken umbrella outside the train station and laughing until our ribs hurt.",
+      "So many plans slipped through my fingers this year, and for a long time I felt empty-handed. Tonight under this crescent moon, it finally sank in that the tenderness I still know how to give cannot be taken away from me.",
     createdAt: "2026-11-27T11:05:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 2,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "2365569495",
+      title: "My Love Mine All Mine",
+      artist: "Mitski",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/db69f7d3ea280f1155256705735648cd/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2365569495",
+      lyric: "Nothing in the world belongs to me, but my love, mine, all mine"
+    }
   },
   {
     id: "seed-5",
     ritual: "keep",
-    pigment: "plum",
-    recipient: "For myself next winter",
+    pigment: "celadon",
+    recipient: "For anyone carrying too much tonight",
     message:
-      "You survived the hardest year of your life and still remembered to water the basil on the windowsill. That counts for more than you think.",
+      "When you give everything you have and still come up short, the exhaustion sits deeper than sleep can reach. If you are reading this on a heavy night, you do not have to hold it all together right now — let one small light keep watch while you rest.",
     createdAt: "2026-11-28T16:50:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 6,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "3106505",
+      title: "Fix You",
+      artist: "Coldplay",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/8a1a3e7c5e46b5f763328d95431ac19a/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/3106505",
+      lyric: "Lights will guide you home, and ignite your bones"
+    }
   },
   {
     id: "seed-6",
     ritual: "unsaid",
     pigment: "beeswax",
-    recipient: "For Mr. Tan from 10th grade",
+    recipient: "For an older version of us",
     message:
-      "You wrote 'keep writing, you notice things other people miss' in the margin of a paper I almost threw away. I still keep that page in a folder.",
+      "Even though our paths curved in different directions, I never stopped hoping you wake up on quiet mornings and feel genuinely glad to be where you are. Some people leave your daily life and still keep a warm corner of your heart forever.",
     createdAt: "2026-11-29T12:30:00.000Z",
     released: false,
     isSeed: true,
     allowWhispers: false,
     witnessCount: 3,
-    song: null
+    witnessedBy: [],
+    song: {
+      provider: "deezer",
+      id: "1893468537",
+      title: "Happiness",
+      artist: "Rex Orange County",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/941d45a4053e55a13bc2c55e7f72de1e/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/1893468537",
+      lyric: "I'll be the one that stays 'til the end"
+    }
+  },
+  // Community harbor lanterns (always visible, including when "Quiet company" is OFF)
+  {
+    id: "harbor-1",
+    ritual: "unsaid",
+    pigment: "plum",
+    recipient: "For 2 a.m. honesty",
+    message:
+      "There are only a handful of people in a lifetime who make a dark room feel safe enough to set your armor down. Thank you for listening without rushing to fix me when my voice kept breaking at two in the morning.",
+    createdAt: "2026-11-30T18:10:00.000Z",
+    released: false,
+    isSeed: false,
+    allowWhispers: true,
+    witnessCount: 4,
+    witnessedBy: [],
+    whispers: [],
+    song: {
+      provider: "deezer",
+      id: "144010758",
+      title: "Apocalypse",
+      artist: "Cigarettes After Sex",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/2db20377876da16feb8ec9652e835a81/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/144010758",
+      lyric: "Got the music in you, baby, tell me why"
+    }
   },
   {
-    id: "seed-7",
+    id: "harbor-2",
     ritual: "keep",
     pigment: "persimmon",
-    recipient: "",
+    recipient: "For the small habits that stayed",
     message:
-      "A stranger on the bus handed me a tissue without making it awkward when I was trying not to cry. I hope their tea is always the right temperature.",
-    createdAt: "2026-11-30T10:12:00.000Z",
+      "I did not notice the exact moment you became woven into my days, only that I now save the corner seat without thinking and hum the melody you always play while making coffee. The gentlest bonds happen so quietly you almost miss them forming.",
+    createdAt: "2026-11-30T21:25:00.000Z",
     released: false,
-    isSeed: true,
-    allowWhispers: false,
-    witnessCount: 4,
-    song: null
+    isSeed: false,
+    allowWhispers: true,
+    witnessCount: 3,
+    witnessedBy: [],
+    whispers: [],
+    song: {
+      provider: "deezer",
+      id: "2218140017",
+      title: "Glue Song (feat. Clairo)",
+      artist: "beabadoobee",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/8e64a61be14286be891afeef6b1aafbe/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/2218140017",
+      lyric: "I've never known someone like you, tangled in love"
+    }
+  },
+  {
+    id: "harbor-3",
+    ritual: "unsaid",
+    pigment: "seasalt",
+    recipient: "For a chapter I had to close",
+    message:
+      "For months I wished I could rewind to the night we first met just to hold onto the beginning a little tighter. Tonight I am finally learning how to be grateful that we crossed paths at all, without trying to drag yesterday back into tomorrow.",
+    createdAt: "2026-12-01T04:15:00.000Z",
+    released: false,
+    isSeed: false,
+    allowWhispers: true,
+    witnessCount: 5,
+    witnessedBy: [],
+    whispers: [],
+    song: {
+      provider: "deezer",
+      id: "499988832",
+      title: "The Night We Met",
+      artist: "Lord Huron",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/19b14fa5b494e0e74332f7dbf8dab87d/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/499988832",
+      lyric: "I had all and then most of you, some and now none of you"
+    }
+  },
+  {
+    id: "harbor-4",
+    ritual: "keep",
+    pigment: "celadon",
+    recipient: "For choosing patience anyway",
+    message:
+      "Every honest thing worth keeping asks for patience on the days when both of us are tired and misunderstood. I am glad we chose to stay at the table and talk softly instead of mistaking a hard afternoon for an ending.",
+    createdAt: "2026-12-01T07:45:00.000Z",
+    released: false,
+    isSeed: false,
+    allowWhispers: true,
+    witnessCount: 2,
+    witnessedBy: [],
+    whispers: [],
+    song: {
+      provider: "deezer",
+      id: "1865519697",
+      title: "Easily",
+      artist: "Bruno Major",
+      artwork: "https://cdn-images.dzcdn.net/images/cover/dbf37d467717e08662a5df047eaaf9a1/250x250-000000-80-0-0.jpg",
+      trackUrl: "https://www.deezer.com/track/1865519697",
+      lyric: "Just because it won't come easily doesn't mean we shouldn't try"
+    }
   }
 ];
 
@@ -202,8 +340,8 @@ function persistStore() {
 }
 
 function toPublicLantern(item) {
-  // Strip private ownerHash and private author-only whispers from every public response
-  const { ownerHash, whispers, ...rest } = item;
+  // Strip private ownerHash, private author-only whispers, and witness fingerprints from public responses
+  const { ownerHash, whispers, witnessedBy, ...rest } = item;
   return {
     ...rest,
     allowWhispers: item.isSeed ? false : item.allowWhispers !== false,
@@ -616,6 +754,7 @@ async function handleRequest(req, res) {
         song,
         allowWhispers,
         witnessCount: 0,
+        witnessedBy: [],
         whispers: [],
         createdAt: new Date().toISOString(),
         released: false,
@@ -634,17 +773,40 @@ async function handleRequest(req, res) {
     }
   }
 
-  // 4. POST /api/lanterns/:id/witness (persists count; wave animation stays local to clicker!)
+  // 4. POST /api/lanterns/:id/witness (one warm light per device per lantern; wave animation stays local!)
   const witnessMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/witness$/);
   if (req.method === "POST" && witnessMatch) {
-    const id = witnessMatch[1];
-    const target = lanterns.find((l) => l.id === id && !l.released);
-    if (!target) return sendJson(res, 404, { error: "Lantern not found." });
-    target.witnessCount = (typeof target.witnessCount === "number" ? target.witnessCount : 0) + 1;
-    persistStore();
-    // Broadcast count metadata only (never fires a wave animation on other people's screens!)
-    broadcastEvent("lantern:witnessCount", { id, witnessCount: target.witnessCount });
-    return sendJson(res, 200, { ok: true, witnessCount: target.witnessCount });
+    try {
+      const id = witnessMatch[1];
+      const target = lanterns.find((l) => l.id === id && !l.released);
+      if (!target) return sendJson(res, 404, { error: "Lantern not found." });
+
+      const body = await readJsonBody(req).catch(() => ({}));
+      const rawClient =
+        body && typeof body.clientId === "string" && body.clientId.trim().length >= 4
+          ? body.clientId.trim().slice(0, 80)
+          : req.socket.remoteAddress || "anon";
+      const witnessKey = hashToken(rawClient);
+
+      if (!Array.isArray(target.witnessedBy)) target.witnessedBy = [];
+      if (target.witnessedBy.includes(witnessKey)) {
+        return sendJson(res, 409, {
+          ok: false,
+          alreadyWitnessed: true,
+          witnessCount: typeof target.witnessCount === "number" ? target.witnessCount : 0,
+          error: "You already sent warm light to this lantern."
+        });
+      }
+
+      target.witnessedBy.push(witnessKey);
+      target.witnessCount = (typeof target.witnessCount === "number" ? target.witnessCount : 0) + 1;
+      persistStore();
+      // Broadcast count metadata only (never fires a wave animation on other people's screens!)
+      broadcastEvent("lantern:witnessCount", { id, witnessCount: target.witnessCount });
+      return sendJson(res, 200, { ok: true, alreadyWitnessed: false, witnessCount: target.witnessCount });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || "Could not send warm light." });
+    }
   }
 
   // 5. POST /api/lanterns/:id/whispers (visitor slips a private whisper to the lantern's author)
