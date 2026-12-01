@@ -1,6 +1,8 @@
 # Local secrets & runtime harbor data
 .env
 data/
+dist/
+.wrangler/
 node_modules/
 .DS_Store
 Thumbs.db

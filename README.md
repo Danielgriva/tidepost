@@ -22,6 +22,21 @@ npm start
 - **Mobile (same Wi-Fi):** printed in the terminal on startup (e.g. `http://<your-lan-ip>:8742`)
 - **Mobile preview on PC:** `http://localhost:8742/mobile.html`
 
+## Hosting 24/7 on Cloudflare Workers (Free Tier)
+
+Tidepost also ships with a Cloudflare Worker + SQLite-backed Durable Object (`src/worker.js`, `wrangler.jsonc`) with Hibernation WebSockets for zero-idle-cost real-time sync and a strictly allowlisted static asset build (`scripts/build-assets.js`).
+
+```bash
+# Test the Cloudflare Worker locally
+npm run cf:dev
+
+# Deploy live to Cloudflare Workers
+npm run cf:deploy
+```
+
+- **Live deployment:** `https://tidepost.danielgriva.workers.dev`
+- **Optional secrets (YouTube / Spotify):** `npx wrangler secret put YOUTUBE_API_KEY` (and `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET`)
+
 ## Optional YouTube / Spotify Search APIs
 
 Live music search works immediately with no setup. To search YouTube or Spotify directly inside the music search bar, copy `.env.example` to `.env` and add your keys:

@@ -442,6 +442,9 @@
     const res = await fetch(endpoint, { headers: { Accept: "application/json" } });
     if (!res.ok) throw new Error("Failed to load harbor");
     const data = await res.json();
+    if (!query && data && typeof data.transport === "string") {
+      state.liveTransport = data.transport;
+    }
     return Array.isArray(data.lanterns) ? data.lanterns : [];
   }
 
@@ -456,8 +459,118 @@
     }
   }
 
+  function handleLiveEvent(eventName, payload) {
+    if (!payload) return;
+    if (eventName === "lantern:created") {
+      if (!payload.id) return;
+      if (state.publicLanterns.some((l) => l.id === payload.id)) return;
+      state.publicLanterns.unshift(payload);
+      harbor.launchLantern(decorateForCanvas(payload));
+      if (state.searchOpen) refreshSearchResults();
+      if (!isOwnedByMe(payload.id)) {
+        const who = payload.recipient ? ` (${payload.recipient})` : "";
+        showToast(`A new lantern was just set afloat${who}.`);
+      }
+      return;
+    }
+
+    if (eventName === "lantern:witnessCount") {
+      const { id, witnessCount } = payload;
+      const item = state.publicLanterns.find((l) => l.id === id);
+      if (item && typeof witnessCount === "number") {
+        item.witnessCount = witnessCount;
+        harbor.updateLanternWitnessCount(id, witnessCount);
+        if (state.sharedLantern && state.sharedLantern.id === id) {
+          state.sharedLantern.witnessCount = witnessCount;
+        }
+        if (state.activeReaderLantern && state.activeReaderLantern.id === id) {
+          state.activeReaderLantern.witnessCount = witnessCount;
+          renderWitnessEcho(witnessCount);
+        }
+      }
+      return;
+    }
+
+    if (eventName === "lantern:whispered") {
+      const { id } = payload;
+      if (!id || !isOwnedByMe(id)) return;
+      showToast("Someone left a quiet whisper on your lantern.", 4200);
+      if (
+        state.activeReaderLantern &&
+        state.activeReaderLantern.id === id &&
+        els.readerBackdrop.classList.contains("is-open")
+      ) {
+        loadAuthorWhispers(id);
+      }
+      return;
+    }
+
+    if (eventName === "lantern:released") {
+      const { id } = payload;
+      if (!id) return;
+      state.publicLanterns = state.publicLanterns.filter((l) => l.id !== id);
+      harbor.beginReleaseLantern(id);
+      if (state.searchOpen) refreshSearchResults();
+    }
+  }
+
+  function connectLiveWebSocket() {
+    if (typeof WebSocket === "undefined") return;
+    let socket = null;
+    let retryDelay = 2000;
+    let reconnectTimer = null;
+
+    const openSocket = () => {
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      try {
+        socket = new WebSocket(`${proto}//${window.location.host}/api/ws`);
+      } catch (_) {
+        return;
+      }
+
+      socket.addEventListener("open", () => {
+        retryDelay = 2000;
+      });
+
+      socket.addEventListener("message", (e) => {
+        if (typeof e.data !== "string" || e.data === "pong") return;
+        try {
+          const msg = JSON.parse(e.data);
+          if (msg && typeof msg.event === "string") {
+            handleLiveEvent(msg.event, msg.data);
+          }
+        } catch (_) { }
+      });
+
+      socket.addEventListener("close", () => {
+        socket = null;
+        if (document.hidden) return;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(openSocket, retryDelay);
+        retryDelay = Math.min(15000, Math.round(retryDelay * 1.6));
+      });
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !socket) {
+        clearTimeout(reconnectTimer);
+        openSocket();
+      }
+    });
+
+    openSocket();
+  }
+
   function connectLiveStream() {
-    if (!isServerBacked || typeof EventSource === "undefined") return;
+    if (!isServerBacked) return;
+    if (state.liveTransport === "ws" && typeof WebSocket !== "undefined") {
+      connectLiveWebSocket();
+      return;
+    }
+    if (typeof EventSource === "undefined") return;
     let source;
     try {
       source = new EventSource("/api/events");
@@ -465,64 +578,18 @@
       return;
     }
 
-    source.addEventListener("lantern:created", (e) => {
-      try {
-        const incoming = JSON.parse(e.data);
-        if (!incoming || !incoming.id) return;
-        if (state.publicLanterns.some((l) => l.id === incoming.id)) return;
-
-        state.publicLanterns.unshift(incoming);
-        harbor.launchLantern(decorateForCanvas(incoming));
-        if (state.searchOpen) refreshSearchResults();
-        if (!isOwnedByMe(incoming.id)) {
-          const who = incoming.recipient ? ` (${incoming.recipient})` : "";
-          showToast(`A new lantern was just set afloat${who}.`);
-        }
-      } catch (_) { }
-    });
-
-    source.addEventListener("lantern:witnessCount", (e) => {
-      try {
-        const { id, witnessCount } = JSON.parse(e.data);
-        const item = state.publicLanterns.find((l) => l.id === id);
-        if (item && typeof witnessCount === "number") {
-          item.witnessCount = witnessCount;
-          harbor.updateLanternWitnessCount(id, witnessCount);
-          if (state.sharedLantern && state.sharedLantern.id === id) {
-            state.sharedLantern.witnessCount = witnessCount;
-          }
-          if (state.activeReaderLantern && state.activeReaderLantern.id === id) {
-            state.activeReaderLantern.witnessCount = witnessCount;
-            renderWitnessEcho(witnessCount);
-          }
-        }
-      } catch (_) { }
-    });
-
-    source.addEventListener("lantern:whispered", (e) => {
-      try {
-        const { id } = JSON.parse(e.data);
-        if (!id || !isOwnedByMe(id)) return;
-        showToast("Someone left a quiet whisper on your lantern.", 4200);
-        if (
-          state.activeReaderLantern &&
-          state.activeReaderLantern.id === id &&
-          els.readerBackdrop.classList.contains("is-open")
-        ) {
-          loadAuthorWhispers(id);
-        }
-      } catch (_) { }
-    });
-
-    source.addEventListener("lantern:released", (e) => {
-      try {
-        const { id } = JSON.parse(e.data);
-        if (!id) return;
-        state.publicLanterns = state.publicLanterns.filter((l) => l.id !== id);
-        harbor.beginReleaseLantern(id);
-        if (state.searchOpen) refreshSearchResults();
-      } catch (_) { }
-    });
+    for (const evtName of [
+      "lantern:created",
+      "lantern:witnessCount",
+      "lantern:whispered",
+      "lantern:released"
+    ]) {
+      source.addEventListener(evtName, (e) => {
+        try {
+          handleLiveEvent(evtName, JSON.parse(e.data));
+        } catch (_) { }
+      });
+    }
   }
 
   // =========================================================================
@@ -1894,6 +1961,8 @@
   applyCompanions(state.showSeededCompany, false);
   armFirstGestureMusic();
   harbor.start();
-  hydrateHarbor().then(checkSharedLinkOnBoot);
-  connectLiveStream();
+  hydrateHarbor().then(() => {
+    checkSharedLinkOnBoot();
+    connectLiveStream();
+  });
 })();

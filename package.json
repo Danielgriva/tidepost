@@ -4,9 +4,15 @@
   "description": "Tidepost — A quiet shared coastal harbor for unsaid feelings, small lights, and optional song dedications.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "cf:build": "node scripts/build-assets.js",
+    "cf:dev": "npx wrangler dev",
+    "cf:deploy": "npx wrangler deploy"
   },
   "engines": {
     "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.86.0"
   }
 }
