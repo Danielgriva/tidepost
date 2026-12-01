@@ -529,14 +529,21 @@ window.Tidepost = window.Tidepost || {};
           : 0.57 + Math.random() * 0.14;
       }
 
+      const wanderAngle = Math.random() * Math.PI * 2;
+      const wanderSpeed = 0.0032 + Math.random() * 0.0036;
+
       return {
         id: data.id,
         data,
         pigment,
         nx,
         ny,
-        vx: (Math.random() - 0.5) * 0.004,
-        vy: justLaunched ? -0.036 : (Math.random() - 0.5) * 0.0018,
+        vx: Math.cos(wanderAngle) * wanderSpeed,
+        vy: justLaunched ? -0.036 : Math.sin(wanderAngle) * wanderSpeed * 0.42,
+        wanderAngle,
+        wanderSpeed,
+        wanderTurnRate: (Math.random() - 0.5) * 0.24,
+        wanderTimer: 4 + Math.random() * 10,
         bobPhase: Math.random() * Math.PI * 2,
         flickerSeed: Math.random() * 100,
         scaleOffset: 0.94 + Math.random() * 0.14,
@@ -913,8 +920,31 @@ window.Tidepost = window.Tidepost || {};
         }
 
         const hoverSlow = l === this.hoveredLantern ? 0.25 : 1;
-        const tideX = Math.sin(this.time * 0.16 + l.bobPhase) * 0.0042 + 0.0009;
-        const tideY = Math.cos(this.time * 0.13 + l.bobPhase * 1.3) * 0.0016;
+        const minY = horizonNorm + 0.04;
+        const maxY = 0.85;
+
+        // Organic zero-bias multi-directional wandering across the entire harbor
+        l.wanderTimer -= dt * motionScale;
+        if (l.wanderTimer <= 0) {
+          l.wanderTurnRate = (Math.random() - 0.5) * 0.34;
+          l.wanderAngle += (Math.random() - 0.5) * 1.45;
+          l.wanderSpeed = 0.003 + Math.random() * 0.0038;
+          l.wanderTimer = 5 + Math.random() * 11;
+        }
+        l.wanderAngle += l.wanderTurnRate * dt * motionScale;
+
+        let tideX =
+          Math.cos(l.wanderAngle) * l.wanderSpeed +
+          Math.sin(this.time * 0.14 + l.bobPhase) * 0.002;
+        let tideY =
+          Math.sin(l.wanderAngle) * (l.wanderSpeed * 0.42) +
+          Math.cos(this.time * 0.12 + l.bobPhase * 1.3) * 0.0012;
+
+        // Soft shoreline repulsion so lanterns curve gently back into open water instead of hugging any edge
+        if (l.nx < 0.13) tideX += (0.13 - l.nx) * 0.045;
+        else if (l.nx > 0.87) tideX -= (l.nx - 0.87) * 0.045;
+        if (l.ny < minY + 0.04) tideY += (minY + 0.04 - l.ny) * 0.035;
+        else if (l.ny > maxY - 0.04) tideY -= (l.ny - (maxY - 0.04)) * 0.035;
 
         l.vx = lerp(l.vx, tideX, dt * 0.7);
         l.vy = lerp(l.vy, tideY, dt * 0.9);
@@ -923,20 +953,22 @@ window.Tidepost = window.Tidepost || {};
 
         if (l.nx < 0.06) {
           l.nx = 0.06;
-          l.vx = Math.abs(l.vx) + 0.004;
+          l.vx = Math.abs(l.vx) + 0.0025;
+          l.wanderAngle = Math.PI - l.wanderAngle + (Math.random() - 0.5) * 0.4;
         } else if (l.nx > 0.94) {
           l.nx = 0.94;
-          l.vx = -Math.abs(l.vx) - 0.004;
+          l.vx = -Math.abs(l.vx) - 0.0025;
+          l.wanderAngle = Math.PI - l.wanderAngle + (Math.random() - 0.5) * 0.4;
         }
 
-        const minY = horizonNorm + 0.04;
-        const maxY = 0.85;
         if (l.ny < minY) {
           l.ny = minY;
-          l.vy = Math.abs(l.vy) + 0.002;
+          l.vy = Math.abs(l.vy) + 0.0018;
+          l.wanderAngle = -l.wanderAngle + (Math.random() - 0.5) * 0.4;
         } else if (l.ny > maxY) {
           l.ny = maxY;
-          l.vy = -Math.abs(l.vy) - 0.002;
+          l.vy = -Math.abs(l.vy) - 0.0018;
+          l.wanderAngle = -l.wanderAngle + (Math.random() - 0.5) * 0.4;
         }
 
         for (let j = i - 1; j >= 0; j--) {
@@ -945,10 +977,12 @@ window.Tidepost = window.Tidepost || {};
           const dx = l.nx - other.nx;
           const dy = (l.ny - other.ny) * 1.4;
           const dist = Math.hypot(dx, dy);
-          if (dist > 0.0001 && dist < 0.068) {
-            const push = (0.068 - dist) * 0.06 * dt;
+          if (dist > 0.0001 && dist < 0.075) {
+            const push = (0.075 - dist) * 0.065 * dt;
             l.nx += (dx / dist) * push;
             other.nx -= (dx / dist) * push;
+            l.ny += (dy / dist) * push * 0.35;
+            other.ny -= (dy / dist) * push * 0.35;
           }
         }
       }
