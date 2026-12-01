@@ -428,6 +428,46 @@ window.Tidepost = window.Tidepost || {};
       }
     }
 
+    // Two small background boats: one parked beside the jetty, one gliding across the distant cove
+    const drawCardBoat = (bx, by, len, isMoving) => {
+      ctx.save();
+      if (isMoving) {
+        ctx.strokeStyle = "rgba(240, 232, 212, 0.16)";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(bx - len * 0.48, by + 1.8);
+        ctx.lineTo(bx - len * 3.1, by + 3.8);
+        ctx.moveTo(bx - len * 0.48, by + 1.4);
+        ctx.lineTo(bx - len * 2.4, by + 0.5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#08121b";
+      ctx.beginPath();
+      ctx.moveTo(bx - len * 0.5, by - 1.6);
+      ctx.quadraticCurveTo(bx, by - 0.8, bx + len * 0.56, by - 2.6);
+      ctx.lineTo(bx + len * 0.4, by + 1.9);
+      ctx.lineTo(bx - len * 0.42, by + 1.9);
+      ctx.closePath();
+      ctx.fill();
+      const cabW = len * 0.34;
+      const cabH = 3.8;
+      const cabX = bx - len * 0.18;
+      ctx.fillStyle = "#0d1a26";
+      ctx.fillRect(cabX, by - 1.4 - cabH, cabW, cabH);
+      ctx.fillStyle = "#ffe5a8";
+      ctx.fillRect(cabX + cabW * 0.45, by - 1.4 - cabH * 0.65, 2.2, 1.8);
+      const bHalo = ctx.createRadialGradient(cabX + cabW * 0.55, by - 1.4 - cabH * 0.55, 0.4, cabX + cabW * 0.55, by - 1.4 - cabH * 0.55, 7);
+      bHalo.addColorStop(0, "rgba(255, 224, 150, 0.62)");
+      bHalo.addColorStop(1, "rgba(255, 224, 150, 0)");
+      ctx.fillStyle = bHalo;
+      ctx.beginPath();
+      ctx.arc(cabX + cabW * 0.55, by - 1.4 - cabH * 0.55, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawCardBoat(plateX + plateW * 0.346, plateHorizon + 8, 17, false);
+    drawCardBoat(plateX + plateW * 0.61, plateHorizon + 16, 16, true);
+
     // Stream of Tiny Distant Fading Lanterns stretching toward the horizon
     const waterH = plateY + plateH - plateHorizon;
     const distantTones = [

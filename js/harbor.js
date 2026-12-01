@@ -506,13 +506,23 @@ window.Tidepost = window.Tidepost || {};
         });
       }
 
-      // Tiny moored wooden fishing boats resting quietly near the left cove jetty & right hamlet
-      this.mooredBoats = [
-        { nx: 0.145, len: 13, mast: true },
-        { nx: 0.228, len: 10, mast: false },
-        { nx: 0.312, len: 12, mast: true },
-        { nx: 0.862, len: 10, mast: false }
-      ];
+      // Small background boats:
+      // 1) One small wooden boat moored quietly beside the left harbor jetty (gently bobbing)
+      this.parkedBoat = {
+        nx: 0.348,
+        yOffset: 9,
+        len: 17,
+        phase: 0.8
+      };
+      // 2) One small coastal boat gliding slowly & continuously across the distant bay
+      this.movingBoat = {
+        nx: 0.57,
+        yOffset: 17,
+        len: 16,
+        dir: 1,
+        speed: 0.0085,
+        phase: 2.1
+      };
 
       // Subtle organic water swell facets (pre-seeded so they glide smoothly across the bay)
       this.waterFacets = Array.from({ length: 26 }, (_, i) => ({
@@ -996,6 +1006,18 @@ window.Tidepost = window.Tidepost || {};
         if (cl.nx > 1.25) cl.nx = -0.25;
       }
 
+      // 2a. Small background boat gliding continuously across the far bay
+      if (this.movingBoat) {
+        this.movingBoat.nx += this.movingBoat.dir * this.movingBoat.speed * dt * motionScale;
+        if (this.movingBoat.nx > 1.05) {
+          this.movingBoat.nx = 1.05;
+          this.movingBoat.dir = -1;
+        } else if (this.movingBoat.nx < -0.05) {
+          this.movingBoat.nx = -0.05;
+          this.movingBoat.dir = 1;
+        }
+      }
+
       // 2b. Infinite stream of distant fading background lanterns
       const distantCount = this.isMobile ? 68 : this.distantLanterns.length;
       for (let i = 0; i < distantCount; i++) {
@@ -1352,23 +1374,6 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // Tiny moored coastal fishing boats along quiet cove water's edge
-      b.fillStyle = rgbStr(lerpRgb(a.hillNear, [4, 8, 13], 0.45));
-      for (const boat of this.mooredBoats) {
-        const bx = boat.nx * w;
-        const bl = boat.len * (w < 640 ? 0.72 : 1);
-        b.beginPath();
-        b.moveTo(bx - bl * 0.5, horizonY - 0.5);
-        b.lineTo(bx + bl * 0.5, horizonY - 0.5);
-        b.lineTo(bx + bl * 0.36, horizonY + 2.2);
-        b.lineTo(bx - bl * 0.36, horizonY + 2.2);
-        b.closePath();
-        b.fill();
-        if (boat.mast) {
-          b.fillRect(bx - 0.5, horizonY - bl * 0.82, 1, bl * 0.82);
-        }
-      }
-
       // 6. Realistic Tapered Stone Headland Lighthouse (tower, gallery rail, lantern room & cap)
       const lhX = w * 0.775;
       const lhBaseY = horizonY - h * 0.023;
@@ -1560,6 +1565,9 @@ window.Tidepost = window.Tidepost || {};
       ctx.stroke();
       ctx.restore();
 
+      // 6b. Small Background Boats (one moored/parked near jetty + one gliding continuously across the bay)
+      this._drawBackgroundBoats(ctx, w, h, horizonY, a);
+
       // 7. Physical Ripples
       for (const rp of this.ripples) {
         const pct = rp.radius / rp.maxRadius;
@@ -1655,6 +1663,127 @@ window.Tidepost = window.Tidepost || {};
         }
         ctx.restore();
       }
+    }
+
+    _drawBackgroundBoats(ctx, w, h, horizonY, a) {
+      const mobileScale = this.isMobile ? 0.76 : 1;
+      const hullColor = rgbStr(lerpRgb(a.hillNear, [5, 10, 15], 0.52));
+      const cabinColor = rgbStr(lerpRgb(a.hillNear, [10, 16, 23], 0.35));
+      const lampVis = 0.52 + a.villageGlow * 0.48;
+
+      const drawSmallBoat = (boat, isMoving) => {
+        const bx = boat.nx * w;
+        const by = horizonY + boat.yOffset * mobileScale;
+        const len = boat.len * mobileScale;
+        const dir = isMoving ? boat.dir : 1;
+        const bobY = Math.sin(this.time * (isMoving ? 1.55 : 1.05) + boat.phase) * (isMoving ? 0.65 : 0.85);
+        const tilt = Math.sin(this.time * (isMoving ? 1.2 : 0.88) + boat.phase * 1.3) * (isMoving ? 0.018 : 0.028);
+
+        ctx.save();
+
+        // 1. Subtle water shadow & trailing V-wake (for the continuously moving boat)
+        if (isMoving) {
+          const wakeLen = len * 2.9;
+          const sternX = bx - dir * (len * 0.48);
+          ctx.lineCap = "round";
+          ctx.strokeStyle = rgbStr(a.moonColor, 0.14);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(sternX, by + 1.8);
+          ctx.lineTo(sternX - dir * wakeLen, by + 3.6);
+          ctx.moveTo(sternX, by + 1.4);
+          ctx.lineTo(sternX - dir * (wakeLen * 0.78), by + 0.4);
+          ctx.stroke();
+
+          // Tiny delicate foam dashes dissolving behind the stern
+          ctx.strokeStyle = rgbStr(a.skyGlow, 0.12);
+          ctx.beginPath();
+          for (let k = 1; k <= 3; k++) {
+            const fx = sternX - dir * (k * len * 0.72 + ((this.time * 8) % (len * 0.65)));
+            ctx.moveTo(fx, by + 1.8 + k * 0.4);
+            ctx.lineTo(fx - dir * (4.5 - k), by + 1.8 + k * 0.4);
+          }
+          ctx.stroke();
+        } else {
+          // Soft mooring line connecting parked boat back toward the wooden harbor jetty
+          const jettyTipX = w * 0.336;
+          ctx.strokeStyle = "rgba(18, 28, 38, 0.55)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(jettyTipX, horizonY - 1);
+          ctx.quadraticCurveTo((jettyTipX + bx) * 0.5, by + 1.8, bx - len * 0.42, by + bobY - 1.2);
+          ctx.stroke();
+        }
+
+        // Faint shimmering vertical reflection of the boat's warm cabin lamp on dark water
+        const reflX = bx + dir * (isMoving ? len * 0.06 : -len * 0.08);
+        ctx.lineCap = "round";
+        for (let r = 0; r < 4; r++) {
+          const rf = r / 4;
+          const ry = by + 3.2 + r * 3.4 * mobileScale;
+          const sway = Math.sin(this.time * 2.1 + r * 1.1 + boat.phase) * (0.9 + rf * 1.8);
+          const segW = (2.8 + rf * 2.4) * mobileScale;
+          ctx.strokeStyle = `rgba(250, 206, 132, ${(lampVis * (1 - rf) * 0.28).toFixed(2)})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(reflX + sway - segW * 0.5, ry);
+          ctx.lineTo(reflX + sway + segW * 0.5, ry);
+          ctx.stroke();
+        }
+
+        // 2. Miniature wooden hull, small cabin & warm light (zero gradients — uses cached warmLampSprite!)
+        ctx.translate(bx, by + bobY);
+        ctx.rotate(tilt);
+        ctx.scale(dir, 1);
+
+        // Gently curved wooden boat hull
+        ctx.fillStyle = hullColor;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.5, -1.6 * mobileScale);
+        ctx.quadraticCurveTo(0, -0.8 * mobileScale, len * 0.56, -2.5 * mobileScale); // subtle lifted bow
+        ctx.lineTo(len * 0.4, 1.8 * mobileScale);
+        ctx.lineTo(-len * 0.42, 1.8 * mobileScale);
+        ctx.closePath();
+        ctx.fill();
+
+        // Tiny wheelhouse / cabin
+        const cabW = len * 0.34;
+        const cabH = 3.5 * mobileScale;
+        const cabX = isMoving ? -len * 0.16 : -len * 0.24;
+        ctx.fillStyle = cabinColor;
+        ctx.fillRect(cabX, -1.4 * mobileScale - cabH, cabW, cabH);
+        // Subtle cabin roof overhang
+        ctx.fillRect(cabX - 0.8, -1.5 * mobileScale - cabH, cabW + 1.6, 1);
+
+        // Slender mast / anchor pole
+        const mastX = isMoving ? cabX + cabW * 0.45 : len * 0.08;
+        const mastH = (isMoving ? 5.5 : 8.5) * mobileScale;
+        ctx.fillStyle = hullColor;
+        ctx.fillRect(mastX - 0.45, -1.5 * mobileScale - mastH, 0.9, mastH);
+
+        // Warm glowing miniature cabin window + tiny soft lamp halo
+        const winX = cabX + cabW * 0.56;
+        const winY = -1.4 * mobileScale - cabH * 0.55;
+        ctx.globalAlpha = lampVis * 0.58;
+        ctx.drawImage(this.warmLampSprite, winX - 6.5, winY - 6.5, 13, 13);
+        ctx.globalAlpha = lampVis * 0.95;
+        ctx.fillStyle = "#ffe5a8";
+        ctx.fillRect(winX - 1.1, winY - 0.9, 2.2, 1.7);
+
+        // Tiny masthead / bow lantern pinpoint
+        const tipX = isMoving ? len * 0.48 : mastX;
+        const tipY = isMoving ? -2.9 * mobileScale : -1.5 * mobileScale - mastH;
+        ctx.globalAlpha = lampVis * 0.46;
+        ctx.drawImage(this.warmLampSprite, tipX - 4.5, tipY - 4.5, 9, 9);
+        ctx.globalAlpha = lampVis * 0.92;
+        ctx.fillStyle = "#fff4d6";
+        ctx.fillRect(tipX - 0.7, tipY - 0.7, 1.4, 1.4);
+
+        ctx.restore();
+      };
+
+      if (this.parkedBoat) drawSmallBoat(this.parkedBoat, false);
+      if (this.movingBoat) drawSmallBoat(this.movingBoat, true);
     }
 
     _drawTownLightsAndLighthouse(ctx, w, h, horizonY, a) {
