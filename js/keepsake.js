@@ -155,32 +155,32 @@ window.Tidepost = window.Tidepost || {};
     mCtx.fill();
     ctx.drawImage(moonCut, mx - 36, my - 36);
 
-    // Soft urban nightglow behind coastal skyline
+    // Soft warm coastal mist glow behind small seaside town
     const leftGlow = ctx.createRadialGradient(
-      plateX + plateW * 0.16,
-      plateHorizon - 4,
-      10,
-      plateX + plateW * 0.16,
-      plateHorizon - 4,
-      plateW * 0.25
+      plateX + plateW * 0.14,
+      plateHorizon - 6,
+      8,
+      plateX + plateW * 0.14,
+      plateHorizon - 6,
+      plateW * 0.24
     );
-    leftGlow.addColorStop(0, "rgba(242, 178, 102, 0.22)");
-    leftGlow.addColorStop(0.55, "rgba(218, 142, 92, 0.08)");
-    leftGlow.addColorStop(1, "rgba(218, 142, 92, 0)");
+    leftGlow.addColorStop(0, "rgba(240, 178, 108, 0.16)");
+    leftGlow.addColorStop(0.55, "rgba(210, 142, 94, 0.05)");
+    leftGlow.addColorStop(1, "rgba(210, 142, 94, 0)");
     ctx.fillStyle = leftGlow;
-    ctx.fillRect(plateX, plateHorizon - 140, plateW * 0.45, 142);
+    ctx.fillRect(plateX, plateHorizon - 140, plateW * 0.44, 142);
 
-    // Far coastal headlands
-    ctx.fillStyle = "#101e2c";
+    // Far hazy mountain ridge (aerial perspective)
+    ctx.fillStyle = "#1c2c3c";
     ctx.beginPath();
     ctx.moveTo(plateX, plateHorizon + 1);
-    ctx.lineTo(plateX, plateHorizon - 58);
+    ctx.lineTo(plateX, plateHorizon - 64);
     ctx.bezierCurveTo(
       plateX + plateW * 0.14,
-      plateHorizon - 78,
-      plateX + plateW * 0.27,
-      plateHorizon - 20,
-      plateX + plateW * 0.43,
+      plateHorizon - 92,
+      plateX + plateW * 0.28,
+      plateHorizon - 42,
+      plateX + plateW * 0.47,
       plateHorizon + 1
     );
     ctx.closePath();
@@ -190,123 +190,189 @@ window.Tidepost = window.Tidepost || {};
     ctx.moveTo(plateX + plateW * 0.67, plateHorizon + 1);
     ctx.bezierCurveTo(
       plateX + plateW * 0.79,
-      plateHorizon - 42,
-      plateX + plateW * 0.9,
-      plateHorizon - 62,
+      plateHorizon - 48,
+      plateX + plateW * 0.90,
+      plateHorizon - 72,
       plateX + plateW,
-      plateHorizon - 38
+      plateHorizon - 46
     );
     ctx.lineTo(plateX + plateW, plateHorizon + 1);
     ctx.closePath();
     ctx.fill();
 
-    // Distant Coastal City Skyline Buildings & Glowing Windows
-    const skylineSpecs = [
-      { nx: 0.015, nw: 0.024, nh: 28, spire: false },
-      { nx: 0.039, nw: 0.020, nh: 44, spire: false },
-      { nx: 0.059, nw: 0.028, nh: 34, spire: false },
-      { nx: 0.087, nw: 0.022, nh: 64, spire: true },
-      { nx: 0.109, nw: 0.021, nh: 48, spire: false },
-      { nx: 0.130, nw: 0.026, nh: 78, spire: true },
-      { nx: 0.156, nw: 0.020, nh: 54, spire: false },
-      { nx: 0.176, nw: 0.026, nh: 66, spire: false },
-      { nx: 0.202, nw: 0.022, nh: 42, spire: false },
-      { nx: 0.224, nw: 0.024, nh: 52, spire: false },
-      { nx: 0.248, nw: 0.019, nh: 32, spire: false },
-      { nx: 0.267, nw: 0.021, nh: 24, spire: false },
-      // Far right coastal town past the lighthouse
-      { nx: 0.825, nw: 0.020, nh: 24, spire: false },
-      { nx: 0.845, nw: 0.023, nh: 36, spire: false },
-      { nx: 0.868, nw: 0.021, nh: 44, spire: true },
-      { nx: 0.889, nw: 0.024, nh: 30, spire: false },
-      { nx: 0.913, nw: 0.022, nh: 40, spire: false },
-      { nx: 0.935, nw: 0.025, nh: 28, spire: false },
-      { nx: 0.960, nw: 0.024, nh: 22, spire: false }
+    // Mid wooded coastal headlands with organic pine-crest silhouette (tapers smoothly to sea!)
+    ctx.fillStyle = "#101e2c";
+    ctx.beginPath();
+    ctx.moveTo(plateX, plateHorizon + 1);
+    for (let i = 0; i <= 56; i++) {
+      const nx = (i / 56) * 0.45;
+      const t = nx / 0.45;
+      const taper = Math.pow(Math.cos(t * Math.PI * 0.5), 1.35);
+      const shoulder = Math.sin(t * Math.PI) * 20;
+      const elev = Math.max(0, taper * 52 + shoulder * taper) + Math.sin(nx * 220) * 1.6 * taper;
+      ctx.lineTo(plateX + nx * plateW, Math.min(plateHorizon + 1, plateHorizon - elev));
+    }
+    ctx.lineTo(plateX + plateW * 0.45, plateHorizon + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(plateX + plateW * 0.69, plateHorizon + 1);
+    for (let i = 0; i <= 36; i++) {
+      const nx = 0.69 + (i / 36) * 0.31;
+      const t = (nx - 0.69) / 0.31;
+      const taper = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+      const shoulder = Math.sin(t * Math.PI) * 16;
+      const elev = Math.max(0, taper * 46 + shoulder * taper) + Math.cos(nx * 240) * 1.5 * taper;
+      ctx.lineTo(plateX + nx * plateW, Math.min(plateHorizon + 1, plateHorizon - elev));
+    }
+    ctx.lineTo(plateX + plateW, plateHorizon + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Small Coastal Town Terraced Cottages & Boathouses (pitched roofs, warm scattered lights)
+    const villageSpecs = [
+      // Left cove waterfront cottages
+      { nx: 0.014, nw: 0.020, nh: 12, roof: "gable", elev: 1 },
+      { nx: 0.038, nw: 0.018, nh: 14, roof: "gable", elev: 1 },
+      { nx: 0.060, nw: 0.022, nh: 11, roof: "shed", elev: 1 },
+      { nx: 0.086, nw: 0.020, nh: 15, roof: "gable", elev: 2 },
+      { nx: 0.110, nw: 0.019, nh: 13, roof: "hip", elev: 2 },
+      { nx: 0.133, nw: 0.023, nh: 16, roof: "gable", elev: 1 },
+      { nx: 0.160, nw: 0.018, nh: 12, roof: "gable", elev: 1 },
+      { nx: 0.183, nw: 0.021, nh: 14, roof: "hip", elev: 1 },
+      { nx: 0.209, nw: 0.019, nh: 11, roof: "shed", elev: 1 },
+      { nx: 0.233, nw: 0.018, nh: 12, roof: "gable", elev: 1 },
+      { nx: 0.256, nw: 0.017, nh: 10, roof: "hip", elev: 1 },
+      // Mid-hillside cottages climbing gently up the coastal slope
+      { nx: 0.028, nw: 0.017, nh: 12, roof: "gable", elev: 17 },
+      { nx: 0.056, nw: 0.019, nh: 13, roof: "hip", elev: 22 },
+      { nx: 0.084, nw: 0.018, nh: 14, roof: "gable", elev: 25 },
+      { nx: 0.110, nw: 0.017, nh: 15, roof: "chapel", elev: 26 },
+      { nx: 0.136, nw: 0.018, nh: 12, roof: "gable", elev: 22 },
+      { nx: 0.165, nw: 0.017, nh: 11, roof: "hip", elev: 17 },
+      { nx: 0.196, nw: 0.016, nh: 10, roof: "gable", elev: 12 },
+      { nx: 0.072, nw: 0.015, nh: 10, roof: "gable", elev: 38 },
+      { nx: 0.122, nw: 0.015, nh: 10, roof: "hip", elev: 34 },
+      // Quiet right-bay fishing hamlet past the lighthouse
+      { nx: 0.836, nw: 0.018, nh: 10, roof: "gable", elev: 1 },
+      { nx: 0.858, nw: 0.020, nh: 12, roof: "gable", elev: 2 },
+      { nx: 0.882, nw: 0.019, nh: 11, roof: "hip", elev: 2 },
+      { nx: 0.905, nw: 0.021, nh: 13, roof: "gable", elev: 3 },
+      { nx: 0.930, nw: 0.019, nh: 11, roof: "shed", elev: 1 },
+      { nx: 0.954, nw: 0.018, nh: 11, roof: "gable", elev: 2 },
+      { nx: 0.892, nw: 0.016, nh: 10, roof: "gable", elev: 16 },
+      { nx: 0.938, nw: 0.016, nh: 10, roof: "hip", elev: 15 }
     ];
 
-    const winTones = ["255, 224, 162", "248, 200, 126", "255, 240, 208", "238, 176, 118"];
-    for (const b of skylineSpecs) {
-      const bx = plateX + b.nx * plateW;
-      const bw = b.nw * plateW;
-      const bh = b.nh;
-      const by = plateHorizon - bh + 2;
+    const winTones = ["255, 214, 142", "255, 232, 178", "245, 186, 114", "255, 242, 214"];
+    for (const hSpec of villageSpecs) {
+      const bx = plateX + hSpec.nx * plateW;
+      const bw = hSpec.nw * plateW;
+      const bh = hSpec.nh;
+      const baseY = plateHorizon - hSpec.elev + 1;
+      const wallTop = baseY - bh;
+      const roofH = hSpec.roof === "chapel" ? bh * 0.85 : hSpec.roof === "shed" ? bh * 0.32 : bh * 0.48;
 
       ctx.fillStyle = "#0b1622";
-      ctx.fillRect(bx, by, bw, bh);
-
-      if (b.spire) {
-        const sx = bx + bw * 0.5;
-        ctx.strokeStyle = "#0a141e";
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(sx, by);
-        ctx.lineTo(sx, by - 11);
-        ctx.stroke();
-
-        ctx.fillStyle = "rgba(235, 112, 92, 0.82)";
-        ctx.beginPath();
-        ctx.arc(sx, by - 11.5, 1.8, 0, Math.PI * 2);
-        ctx.fill();
+      ctx.beginPath();
+      if (hSpec.roof === "gable") {
+        ctx.moveTo(bx, baseY);
+        ctx.lineTo(bx, wallTop);
+        ctx.lineTo(bx + bw * 0.5, wallTop - roofH);
+        ctx.lineTo(bx + bw, wallTop);
+        ctx.lineTo(bx + bw, baseY);
+      } else if (hSpec.roof === "hip") {
+        ctx.moveTo(bx, baseY);
+        ctx.lineTo(bx, wallTop);
+        ctx.lineTo(bx + bw * 0.22, wallTop - roofH);
+        ctx.lineTo(bx + bw * 0.78, wallTop - roofH);
+        ctx.lineTo(bx + bw, wallTop);
+        ctx.lineTo(bx + bw, baseY);
+      } else if (hSpec.roof === "chapel") {
+        ctx.moveTo(bx, baseY);
+        ctx.lineTo(bx, wallTop);
+        ctx.lineTo(bx + bw * 0.36, wallTop - roofH * 0.45);
+        ctx.lineTo(bx + bw * 0.5, wallTop - roofH * 1.45);
+        ctx.lineTo(bx + bw * 0.64, wallTop - roofH * 0.45);
+        ctx.lineTo(bx + bw, wallTop);
+        ctx.lineTo(bx + bw, baseY);
+      } else {
+        ctx.moveTo(bx, baseY);
+        ctx.lineTo(bx, wallTop - roofH);
+        ctx.lineTo(bx + bw, wallTop);
+        ctx.lineTo(bx + bw, baseY);
       }
+      ctx.closePath();
+      ctx.fill();
 
-      const cols = Math.max(2, Math.round(bw / 6));
-      const rows = Math.max(3, Math.round(bh / 7));
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (rand() < 0.4) {
-            const wx = bx + 3 + ((c + 0.5) / cols) * Math.max(4, bw - 6);
-            const wy = by + 4 + ((r + 0.5) / rows) * Math.max(4, bh - 8);
-            ctx.fillStyle = `rgba(${winTones[Math.floor(rand() * winTones.length)]}, ${(0.55 + rand() * 0.4).toFixed(2)})`;
-            ctx.fillRect(wx - 1.1, wy - 1.1, 2.2, 2.2);
-          }
-        }
+      // 1-2 tiny cozy warm cottage windows per house
+      const wins = rand() < 0.35 ? 1 : 2;
+      for (let k = 0; k < wins; k++) {
+        if (rand() < 0.14) continue;
+        const wx = bx + bw * (wins === 1 ? 0.5 : k === 0 ? 0.32 : 0.68);
+        const wy = wallTop + bh * (0.36 + rand() * 0.34);
+        const tone = winTones[Math.floor(rand() * winTones.length)];
+        ctx.fillStyle = `rgba(${tone}, ${(0.62 + rand() * 0.34).toFixed(2)})`;
+        ctx.fillRect(wx - 1.1, wy - 1.1, 2.2, 2.2);
       }
     }
 
-    // Subtle Headland Lighthouse + Volumetric Beam
+    // Stone seawall, wooden breakwater jetty & tiny moored fishing boats
+    ctx.fillStyle = "#09131d";
+    ctx.fillRect(plateX, plateHorizon - 2.5, plateW * 0.295, 4);
+    ctx.fillRect(plateX + plateW * 0.293, plateHorizon - 1.5, plateW * 0.036, 2.4);
+
+    // Subtle Headland Stone Lighthouse + Volumetric Beam
     const lhX = plateX + plateW * 0.775;
     const lhBaseY = plateHorizon - 14;
-    const lhTopY = lhBaseY - 24;
+    const lhTopY = lhBaseY - 26;
 
     const beam = ctx.createLinearGradient(lhX, lhTopY, lhX - plateW * 0.32, lhTopY - 24);
-    beam.addColorStop(0, "rgba(255, 232, 178, 0.28)");
-    beam.addColorStop(0.6, "rgba(245, 212, 146, 0.07)");
+    beam.addColorStop(0, "rgba(255, 232, 178, 0.26)");
+    beam.addColorStop(0.6, "rgba(245, 212, 146, 0.06)");
     beam.addColorStop(1, "rgba(245, 212, 146, 0)");
     ctx.fillStyle = beam;
     ctx.beginPath();
     ctx.moveTo(lhX, lhTopY);
-    ctx.lineTo(lhX - plateW * 0.32, lhTopY - 40);
-    ctx.lineTo(lhX - plateW * 0.32, lhTopY + 18);
+    ctx.lineTo(lhX - plateW * 0.32, lhTopY - 38);
+    ctx.lineTo(lhX - plateW * 0.32, lhTopY + 16);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = "#0a151f";
+    ctx.fillStyle = "#0e1a26";
     ctx.beginPath();
-    ctx.moveTo(lhX - 3.6, lhBaseY + 3);
-    ctx.lineTo(lhX - 2, lhTopY);
-    ctx.lineTo(lhX + 2, lhTopY);
-    ctx.lineTo(lhX + 3.6, lhBaseY + 3);
+    ctx.moveTo(lhX - 4, lhBaseY + 3);
+    ctx.lineTo(lhX - 2.4, lhTopY + 3);
+    ctx.lineTo(lhX + 2.4, lhTopY + 3);
+    ctx.lineTo(lhX + 4, lhBaseY + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#08121b";
+    ctx.fillRect(lhX - 3.8, lhTopY + 2, 7.6, 1.6);
+    ctx.beginPath();
+    ctx.moveTo(lhX - 2.8, lhTopY - 1.2);
+    ctx.lineTo(lhX, lhTopY - 4.6);
+    ctx.lineTo(lhX + 2.8, lhTopY - 1.2);
     ctx.closePath();
     ctx.fill();
 
     const lhHalo = ctx.createRadialGradient(lhX, lhTopY, 0.5, lhX, lhTopY, 16);
     lhHalo.addColorStop(0, "rgba(255, 240, 198, 0.85)");
-    lhHalo.addColorStop(0.4, "rgba(242, 186, 94, 0.25)");
+    lhHalo.addColorStop(0.4, "rgba(242, 186, 94, 0.24)");
     lhHalo.addColorStop(1, "rgba(242, 186, 94, 0)");
     ctx.fillStyle = lhHalo;
     ctx.beginPath();
     ctx.arc(lhX, lhTopY, 16, 0, Math.PI * 2);
     ctx.fill();
 
-    // Waterfront Promenade Lamps
-    const promLamps = [];
-    for (let x = 0.02; x <= 0.29; x += 0.022) promLamps.push(x);
-    for (let x = 0.82; x <= 0.98; x += 0.025) promLamps.push(x);
+    // Unevenly spaced cozy harbor dock lamps
+    const promLamps = [0.025, 0.062, 0.104, 0.145, 0.186, 0.232, 0.278, 0.848, 0.892, 0.934, 0.968];
     for (const nx of promLamps) {
       const px = plateX + nx * plateW;
-      const py = plateHorizon - 2;
+      const py = plateHorizon - 2.2;
       const g = ctx.createRadialGradient(px, py, 0.5, px, py, 7);
-      g.addColorStop(0, "rgba(250, 206, 128, 0.78)");
+      g.addColorStop(0, "rgba(250, 206, 128, 0.72)");
       g.addColorStop(1, "rgba(250, 206, 128, 0)");
       ctx.fillStyle = g;
       ctx.beginPath();

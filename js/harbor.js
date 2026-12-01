@@ -134,6 +134,8 @@ window.Tidepost = window.Tidepost || {};
       this.breathActive = false;
       this.breathPhase = 0;
 
+      this._backdropCanvas = null;
+      this._backdropKey = "";
       this._buildSprites();
       this._initStaticScenery();
       this.resize();
@@ -155,8 +157,114 @@ window.Tidepost = window.Tidepost || {};
       return c;
     }
 
+    _makeLanternSprite(p) {
+      // Pre-rendered realistic 3D-shaded mulberry-paper lantern on a dark cedar raft
+      // Anchored at (cx = 40, baseY = 82) with base body size 24x29 scaled 2.2x for Retina sharpness
+      const s = 2.2;
+      const c = document.createElement("canvas");
+      c.width = 80;
+      c.height = 96;
+      const g = c.getContext("2d");
+      const cx = 40;
+      const by = 82;
+      const bodyW = 24 * s;
+      const bodyH = 29 * s;
+      const topW = bodyW * 0.88;
+      const botW = bodyW;
+      const baseW = 28 * s;
+      const baseH = 4.2 * s;
+
+      // 1. Cedar wooden raft tray with subtle bevel highlight
+      g.fillStyle = "#111920";
+      g.beginPath();
+      g.moveTo(cx - baseW * 0.52, by - baseH * 0.35);
+      g.lineTo(cx + baseW * 0.52, by - baseH * 0.35);
+      g.lineTo(cx + baseW * 0.44, by + baseH * 0.88);
+      g.lineTo(cx - baseW * 0.44, by + baseH * 0.88);
+      g.closePath();
+      g.fill();
+
+      // Warm candle spill catching top lip of cedar tray
+      const rimGrad = g.createLinearGradient(cx - baseW * 0.48, 0, cx + baseW * 0.48, 0);
+      rimGrad.addColorStop(0, "rgba(255, 224, 165, 0.04)");
+      rimGrad.addColorStop(0.5, `rgba(${p.glow}, 0.46)`);
+      rimGrad.addColorStop(1, "rgba(255, 224, 165, 0.04)");
+      g.fillStyle = rimGrad;
+      g.fillRect(cx - baseW * 0.48, by - baseH * 0.35, baseW * 0.96, 2.2);
+
+      // 2. Translucent mulberry paper body with realistic internal candle luminance gradient
+      g.save();
+      g.beginPath();
+      g.moveTo(cx - botW * 0.48, by - baseH * 0.25);
+      g.lineTo(cx - topW * 0.5, by - bodyH);
+      g.lineTo(cx + topW * 0.5, by - bodyH);
+      g.lineTo(cx + botW * 0.48, by - baseH * 0.25);
+      g.closePath();
+      g.clip();
+
+      const bodyGrad = g.createRadialGradient(
+        cx,
+        by - bodyH * 0.38,
+        2,
+        cx,
+        by - bodyH * 0.48,
+        bodyH * 0.84
+      );
+      bodyGrad.addColorStop(0, p.core);
+      bodyGrad.addColorStop(0.42, p.paper);
+      bodyGrad.addColorStop(0.84, p.paperEdge);
+      bodyGrad.addColorStop(1, "rgba(42, 34, 30, 0.65)");
+      g.fillStyle = bodyGrad;
+      g.fillRect(cx - botW * 0.55, by - bodyH - 2, botW * 1.1, bodyH + 4);
+
+      // Subtle 3D cylindrical side-panel shading (darkens left & right outer edges softly)
+      const sideGrad = g.createLinearGradient(cx - botW * 0.5, 0, cx + botW * 0.5, 0);
+      sideGrad.addColorStop(0, "rgba(18, 22, 28, 0.34)");
+      sideGrad.addColorStop(0.2, "rgba(18, 22, 28, 0.06)");
+      sideGrad.addColorStop(0.5, "rgba(255, 250, 232, 0.08)");
+      sideGrad.addColorStop(0.8, "rgba(18, 22, 28, 0.06)");
+      sideGrad.addColorStop(1, "rgba(18, 22, 28, 0.34)");
+      g.fillStyle = sideGrad;
+      g.fillRect(cx - botW * 0.55, by - bodyH - 2, botW * 1.1, bodyH + 4);
+
+      // Subtle darker top paper hem & faint horizontal rice-paper creases
+      const topShade = g.createLinearGradient(0, by - bodyH, 0, by - bodyH * 0.72);
+      topShade.addColorStop(0, "rgba(24, 26, 30, 0.28)");
+      topShade.addColorStop(1, "rgba(24, 26, 30, 0)");
+      g.fillStyle = topShade;
+      g.fillRect(cx - botW * 0.55, by - bodyH, botW * 1.1, bodyH * 0.3);
+
+      // Subtle inner horizontal mulberry fiber lines
+      g.strokeStyle = "rgba(255, 250, 238, 0.1)";
+      g.lineWidth = 1;
+      for (let f = 0.26; f <= 0.76; f += 0.25) {
+        g.beginPath();
+        g.moveTo(cx - botW * 0.48, by - bodyH * f);
+        g.lineTo(cx + botW * 0.48, by - bodyH * f);
+        g.stroke();
+      }
+      g.restore();
+
+      // 3. Delicate dark bamboo corner & side frame ribs
+      g.strokeStyle = "rgba(22, 26, 32, 0.42)";
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(cx - botW * 0.48, by - baseH * 0.25);
+      g.lineTo(cx - topW * 0.5, by - bodyH);
+      g.lineTo(cx + topW * 0.5, by - bodyH);
+      g.lineTo(cx + botW * 0.48, by - baseH * 0.25);
+      g.moveTo(cx - botW * 0.2, by - baseH * 0.25);
+      g.lineTo(cx - topW * 0.21, by - bodyH);
+      g.moveTo(cx + botW * 0.2, by - baseH * 0.25);
+      g.lineTo(cx + topW * 0.21, by - bodyH);
+      g.stroke();
+
+      return c;
+    }
+
     _buildSprites() {
       this.glowSprites = {};
+      this.lanternSprites = {};
       for (const p of PIGMENTS) {
         this.glowSprites[p.id] = this._makeRadialSprite(96, [
           [0, `rgba(${p.glow}, 1)`],
@@ -164,29 +272,30 @@ window.Tidepost = window.Tidepost || {};
           [0.72, `rgba(${p.glow}, 0.1)`],
           [1, `rgba(${p.glow}, 0)`]
         ]);
+        this.lanternSprites[p.id] = this._makeLanternSprite(p);
       }
 
       this.coreSprite = this._makeRadialSprite(64, [
-        [0, "rgba(255, 252, 236, 0.98)"],
-        [0.42, "rgba(255, 234, 178, 0.52)"],
+        [0, "rgba(255, 252, 236, 0.96)"],
+        [0.42, "rgba(255, 234, 178, 0.48)"],
         [1, "rgba(255, 220, 140, 0)"]
       ]);
 
       this.warmLampSprite = this._makeRadialSprite(48, [
-        [0, "rgba(255, 230, 158, 0.95)"],
-        [0.42, "rgba(244, 188, 92, 0.34)"],
-        [1, "rgba(244, 188, 92, 0)"]
+        [0, "rgba(255, 226, 152, 0.92)"],
+        [0.4, "rgba(244, 184, 92, 0.30)"],
+        [1, "rgba(244, 184, 92, 0)"]
       ]);
 
       this.cloudSprite = this._makeRadialSprite(96, [
-        [0, "rgba(195, 206, 218, 0.85)"],
-        [0.55, "rgba(175, 188, 204, 0.28)"],
+        [0, "rgba(195, 206, 218, 0.72)"],
+        [0.55, "rgba(175, 188, 204, 0.22)"],
         [1, "rgba(175, 188, 204, 0)"]
       ]);
 
       this.moonHaloSprite = this._makeRadialSprite(128, [
-        [0, "rgba(245, 235, 212, 0.95)"],
-        [0.38, "rgba(245, 235, 212, 0.28)"],
+        [0, "rgba(245, 235, 212, 0.92)"],
+        [0.35, "rgba(245, 235, 212, 0.24)"],
         [1, "rgba(245, 235, 212, 0)"]
       ]);
     }
@@ -224,112 +333,195 @@ window.Tidepost = window.Tidepost || {};
         return (seed - 1) / 2147483646;
       };
 
-      // Stars across upper twilight sky
-      this.stars = Array.from({ length: 84 }, () => ({
-        nx: rand(),
-        ny: rand() * 0.41,
-        r: 0.6 + rand() * 1.2,
-        phase: rand() * Math.PI * 2,
-        speed: 0.35 + rand() * 0.85,
-        warm: rand() > 0.6
-      }));
-
-      // Layered drifting clouds
-      this.clouds = Array.from({ length: 6 }, (_, i) => ({
-        nx: rand(),
-        ny: 0.09 + i * 0.052 + rand() * 0.028,
-        w: 0.22 + rand() * 0.24,
-        h: 0.024 + rand() * 0.026,
-        speed: 0.0018 + rand() * 0.0022,
-        alpha: 0.045 + rand() * 0.045
-      }));
-
-      // Distant coastal city skyline:
-      // Main waterfront skyline along left-to-center bay + smaller coastal town along far right bay
-      const skylineSpecs = [
-        // Left harbor district (rising organically toward mid-left)
-        { nx: 0.012, nw: 0.022, nh: 0.032, spire: false },
-        { nx: 0.033, nw: 0.018, nh: 0.048, spire: false },
-        { nx: 0.050, nw: 0.026, nh: 0.038, spire: false },
-        { nx: 0.075, nw: 0.021, nh: 0.068, spire: true },
-        { nx: 0.095, nw: 0.019, nh: 0.052, spire: false },
-        { nx: 0.113, nw: 0.024, nh: 0.086, spire: true },
-        { nx: 0.136, nw: 0.018, nh: 0.060, spire: false },
-        { nx: 0.153, nw: 0.025, nh: 0.075, spire: false },
-        { nx: 0.177, nw: 0.020, nh: 0.046, spire: false },
-        { nx: 0.196, nw: 0.023, nh: 0.062, spire: false },
-        { nx: 0.218, nw: 0.017, nh: 0.039, spire: false },
-        { nx: 0.234, nw: 0.022, nh: 0.049, spire: false },
-        { nx: 0.255, nw: 0.018, nh: 0.031, spire: false },
-        { nx: 0.272, nw: 0.020, nh: 0.024, spire: false },
-        { nx: 0.292, nw: 0.016, nh: 0.019, spire: false },
-        // Distant right-bay coastal town past the lighthouse
-        { nx: 0.822, nw: 0.018, nh: 0.024, spire: false },
-        { nx: 0.840, nw: 0.021, nh: 0.035, spire: false },
-        { nx: 0.860, nw: 0.019, nh: 0.044, spire: true },
-        { nx: 0.879, nw: 0.023, nh: 0.031, spire: false },
-        { nx: 0.902, nw: 0.020, nh: 0.048, spire: false },
-        { nx: 0.922, nw: 0.024, nh: 0.036, spire: false },
-        { nx: 0.946, nw: 0.020, nh: 0.028, spire: false },
-        { nx: 0.966, nw: 0.022, nh: 0.022, spire: false }
-      ];
-
-      const windowPalettes = [
-        "255, 224, 162", // warm apartment tungsten
-        "248, 200, 126", // amber gold
-        "255, 240, 208", // pale ivory lamp
-        "238, 176, 118", // soft sunset ochre
-        "198, 224, 240"  // occasional cool pale office window
-      ];
-
-      this.cityBuildings = skylineSpecs.map((b, idx) => {
-        const cols = Math.max(2, Math.round(b.nw * 200));
-        const rows = Math.max(3, Math.round(b.nh * 175));
-        const windows = [];
-
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            // Keep realistic lit occupancy (~38% lit) with varied warm tones
-            if (rand() < 0.38) {
-              const colorIdx = rand() < 0.08 ? 4 : Math.floor(rand() * 4);
-              windows.push({
-                fx: (c + 0.5) / cols,
-                fy: (r + 0.45) / rows,
-                color: windowPalettes[colorIdx],
-                brightness: 0.52 + rand() * 0.48,
-                twinklePhase: rand() * Math.PI * 2,
-                twinkleSpeed: 0.35 + rand() * 0.75
-              });
-            }
-          }
-        }
-
+      // Natural twilight starfield (power-law magnitudes so most stars are delicate pinpoints)
+      this.stars = Array.from({ length: 92 }, () => {
+        const mag = Math.pow(rand(), 2.2);
         return {
-          ...b,
-          shadeOffset: (idx % 3) * 0.07,
-          beaconPhase: rand() * Math.PI * 2,
-          windows
+          nx: rand(),
+          ny: rand() * 0.41,
+          r: 0.45 + mag * 1.15,
+          brightness: 0.35 + mag * 0.65,
+          phase: rand() * Math.PI * 2,
+          speed: 0.3 + rand() * 0.75,
+          warm: rand() > 0.62
         };
       });
 
-      // Waterfront promenade streetlamps along both bay shorelines
-      this.promenadeLights = [];
-      for (let x = 0.02; x <= 0.31; x += 0.018) {
-        this.promenadeLights.push({
-          nx: x + (rand() - 0.5) * 0.004,
-          color: rand() > 0.25 ? "248, 198, 116" : "255, 232, 184",
+      // Layered drifting twilight clouds
+      this.clouds = Array.from({ length: 6 }, (_, i) => ({
+        nx: rand(),
+        ny: 0.08 + i * 0.05 + rand() * 0.025,
+        w: 0.24 + rand() * 0.26,
+        h: 0.02 + rand() * 0.022,
+        speed: 0.0014 + rand() * 0.0018,
+        alpha: 0.036 + rand() * 0.036
+      }));
+
+      // Smooth organic left-cove & right-cove hillside contour (tapers naturally to 0 at cove water!)
+      this._hillElevAt = (nx) => {
+        if (nx < 0.45) {
+          const t = clamp(nx / 0.45, 0, 1);
+          const taper = Math.pow(Math.cos(t * Math.PI * 0.5), 1.35);
+          const shoulder = Math.sin(t * Math.PI) * 0.032;
+          return (
+            Math.max(0, taper * 0.078 + shoulder * taper) +
+            Math.sin(nx * 34) * 0.0024 * taper
+          );
+        }
+        if (nx > 0.69) {
+          const t = clamp((nx - 0.69) / 0.31, 0, 1);
+          const taper = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+          const shoulder = Math.sin(t * Math.PI) * 0.024;
+          return (
+            Math.max(0, taper * 0.072 + shoulder * taper) +
+            Math.cos(nx * 39) * 0.0022 * taper
+          );
+        }
+        return 0;
+      };
+
+      // Small coastal town cottages nestled along terraced seaside hills (NO skyscrapers!)
+      const villageSpecs = [
+        // Left cove waterfront boathouses & quay cottages (tier 0: right along stone seawall)
+        { nx: 0.014, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.002, chimney: true },
+        { nx: 0.035, nw: 0.016, nh: 0.015, roof: "gable", elev: 0.002, chimney: false },
+        { nx: 0.055, nw: 0.021, nh: 0.012, roof: "shed", elev: 0.001, chimney: false },
+        { nx: 0.080, nw: 0.019, nh: 0.016, roof: "gable", elev: 0.003, chimney: true },
+        { nx: 0.103, nw: 0.017, nh: 0.014, roof: "hip", elev: 0.002, chimney: false },
+        { nx: 0.124, nw: 0.022, nh: 0.017, roof: "gable", elev: 0.002, chimney: true },
+        { nx: 0.150, nw: 0.016, nh: 0.013, roof: "gable", elev: 0.002, chimney: false },
+        { nx: 0.171, nw: 0.020, nh: 0.015, roof: "hip", elev: 0.002, chimney: false },
+        { nx: 0.196, nw: 0.018, nh: 0.012, roof: "shed", elev: 0.001, chimney: false },
+        { nx: 0.219, nw: 0.016, nh: 0.014, roof: "gable", elev: 0.002, chimney: true },
+        { nx: 0.241, nw: 0.017, nh: 0.011, roof: "gable", elev: 0.001, chimney: false },
+        { nx: 0.264, nw: 0.015, nh: 0.010, roof: "hip", elev: 0.001, chimney: false },
+        { nx: 0.286, nw: 0.014, nh: 0.009, roof: "gable", elev: 0.001, chimney: false },
+        // Left cove mid-hillside cottages climbing gently up the coastal slope (tier 1)
+        { nx: 0.024, nw: 0.016, nh: 0.013, roof: "gable", elev: 0.022, chimney: true },
+        { nx: 0.048, nw: 0.017, nh: 0.014, roof: "hip", elev: 0.028, chimney: false },
+        { nx: 0.072, nw: 0.018, nh: 0.015, roof: "gable", elev: 0.032, chimney: true },
+        { nx: 0.097, nw: 0.016, nh: 0.016, roof: "chapel", elev: 0.034, chimney: false },
+        { nx: 0.123, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.029, chimney: false },
+        { nx: 0.149, nw: 0.016, nh: 0.012, roof: "hip", elev: 0.024, chimney: true },
+        { nx: 0.178, nw: 0.015, nh: 0.012, roof: "gable", elev: 0.019, chimney: false },
+        { nx: 0.207, nw: 0.014, nh: 0.011, roof: "gable", elev: 0.014, chimney: false },
+        // Quiet upper-hillside scattered cottages (tier 2)
+        { nx: 0.038, nw: 0.013, nh: 0.010, roof: "gable", elev: 0.048, chimney: false },
+        { nx: 0.086, nw: 0.014, nh: 0.011, roof: "gable", elev: 0.052, chimney: true },
+        { nx: 0.136, nw: 0.013, nh: 0.010, roof: "hip", elev: 0.044, chimney: false },
+        // Far right seaside fishing hamlet tucked beneath headland past the lighthouse
+        { nx: 0.834, nw: 0.015, nh: 0.010, roof: "gable", elev: 0.002, chimney: false },
+        { nx: 0.854, nw: 0.017, nh: 0.012, roof: "gable", elev: 0.003, chimney: true },
+        { nx: 0.877, nw: 0.016, nh: 0.011, roof: "hip", elev: 0.002, chimney: false },
+        { nx: 0.899, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.004, chimney: true },
+        { nx: 0.923, nw: 0.017, nh: 0.011, roof: "shed", elev: 0.002, chimney: false },
+        { nx: 0.946, nw: 0.016, nh: 0.012, roof: "gable", elev: 0.003, chimney: false },
+        { nx: 0.968, nw: 0.015, nh: 0.010, roof: "gable", elev: 0.002, chimney: false },
+        { nx: 0.888, nw: 0.014, nh: 0.010, roof: "gable", elev: 0.022, chimney: false },
+        { nx: 0.935, nw: 0.014, nh: 0.010, roof: "hip", elev: 0.020, chimney: true }
+      ];
+
+      const cottageLightTones = [
+        "255, 214, 142", // warm hearth amber
+        "255, 232, 178", // cozy incandescent cream
+        "245, 186, 114", // soft lantern ochre
+        "255, 242, 214", // pale kitchen lamp
+        "208, 224, 238"  // rare soft cool twilight window
+      ];
+
+      this.villageHouses = [];
+      this.townLights = [];
+
+      villageSpecs.forEach((hSpec, idx) => {
+        const house = {
+          ...hSpec,
+          shade: (idx % 3) * 0.08
+        };
+        this.villageHouses.push(house);
+
+        // Give each cottage 1-3 organically placed tiny warm home windows (not a rigid grid!)
+        const winCount = rand() < 0.22 ? 1 : rand() < 0.72 ? 2 : 3;
+        for (let k = 0; k < winCount; k++) {
+          if (rand() < 0.16) continue; // some rooms are dark at night
+          const fx = winCount === 1
+            ? 0.42 + rand() * 0.18
+            : (k + 0.5) / winCount + (rand() - 0.5) * 0.14;
+          const fy = 0.34 + rand() * 0.42;
+          const toneIdx = rand() < 0.06 ? 4 : Math.floor(rand() * 4);
+          this.townLights.push({
+            nx: hSpec.nx + clamp(fx, 0.18, 0.82) * hSpec.nw,
+            elev: hSpec.elev + (1 - fy) * hSpec.nh,
+            w: 1.3 + rand() * 1.1,
+            h: 1.4 + rand() * 1.1,
+            color: cottageLightTones[toneIdx],
+            brightness: 0.58 + rand() * 0.42,
+            glowSize: 4.5 + rand() * 4.5,
+            phase: rand() * Math.PI * 2,
+            speed: 0.28 + rand() * 0.55,
+            isLamp: false
+          });
+        }
+      });
+
+      // Sparse organic hillside lane lamps & distant porch lights winding up the slope
+      const hillLaneLamps = [
+        { nx: 0.032, elev: 0.017 },
+        { nx: 0.068, elev: 0.025 },
+        { nx: 0.112, elev: 0.028 },
+        { nx: 0.160, elev: 0.021 },
+        { nx: 0.195, elev: 0.014 },
+        { nx: 0.056, elev: 0.044 },
+        { nx: 0.108, elev: 0.048 },
+        { nx: 0.148, elev: 0.039 },
+        { nx: 0.870, elev: 0.016 },
+        { nx: 0.916, elev: 0.018 },
+        { nx: 0.955, elev: 0.014 }
+      ];
+      for (const lp of hillLaneLamps) {
+        this.townLights.push({
+          nx: lp.nx + (rand() - 0.5) * 0.004,
+          elev: lp.elev,
+          w: 1.6,
+          h: 1.6,
+          color: rand() > 0.3 ? "250, 198, 118" : "255, 228, 174",
+          brightness: 0.72 + rand() * 0.28,
+          glowSize: 6.5 + rand() * 3.5,
           phase: rand() * Math.PI * 2,
-          strength: 0.65 + rand() * 0.35
+          speed: 0.45 + rand() * 0.55,
+          isLamp: true
         });
       }
-      for (let x = 0.815; x <= 0.98; x += 0.021) {
-        this.promenadeLights.push({
-          nx: x + (rand() - 0.5) * 0.004,
-          color: rand() > 0.25 ? "248, 198, 116" : "255, 232, 184",
+
+      // Unevenly spaced cozy harbor dock & seawall lamps (leaving natural dark gaps between cottages)
+      this.dockLamps = [];
+      const leftDockXs = [0.022, 0.052, 0.091, 0.129, 0.162, 0.205, 0.244, 0.282, 0.318];
+      const rightDockXs = [0.842, 0.884, 0.922, 0.962];
+      for (const lx of [...leftDockXs, ...rightDockXs]) {
+        this.dockLamps.push({
+          nx: lx + (rand() - 0.5) * 0.005,
+          color: rand() > 0.3 ? "248, 196, 116" : "255, 228, 176",
           phase: rand() * Math.PI * 2,
-          strength: 0.6 + rand() * 0.35
+          strength: 0.62 + rand() * 0.38,
+          reflDepth: lx < 0.24 ? 42 + rand() * 24 : 26 + rand() * 18
         });
       }
+
+      // Tiny moored wooden fishing boats resting quietly near the left cove jetty & right hamlet
+      this.mooredBoats = [
+        { nx: 0.145, len: 13, mast: true },
+        { nx: 0.228, len: 10, mast: false },
+        { nx: 0.312, len: 12, mast: true },
+        { nx: 0.862, len: 10, mast: false }
+      ];
+
+      // Subtle organic water swell facets (pre-seeded so they glide smoothly across the bay)
+      this.waterFacets = Array.from({ length: 26 }, (_, i) => ({
+        fx: rand(),
+        depth: Math.pow((i + 0.5) / 26, 1.35),
+        len: 28 + rand() * 68,
+        speed: 2.8 + rand() * 6.5,
+        phase: rand() * Math.PI * 2
+      }));
 
       // Raindrop pool
       this.raindrops = Array.from({ length: 120 }, () => ({
@@ -380,6 +572,7 @@ window.Tidepost = window.Tidepost || {};
       this.canvas.width = Math.round(this.width * this.dpr);
       this.canvas.height = Math.round(this.height * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this._backdropKey = "";
     }
 
     getHorizonY() {
@@ -988,6 +1181,256 @@ window.Tidepost = window.Tidepost || {};
       }
     }
 
+    _ensureBackdrop(w, h, horizonY, a) {
+      // Quantize atmosphere colors slightly so the rich landscape backdrop only re-bakes ~1-2x/sec
+      // during slow 12s crossfades and 0x/sec during 24s mood holds!
+      const q = (rgb) => `${rgb[0] >> 1},${rgb[1] >> 1},${rgb[2] >> 1}`;
+      const vg = Math.round(a.villageGlow * 20);
+      const key = `${w}x${h}@${this.dpr}|${q(a.skyTop)}|${q(a.skyHorizon)}|${q(a.skyGlow)}|${q(a.waterTop)}|${q(a.hillFar)}|${vg}`;
+      if (this._backdropCanvas && this._backdropKey === key) return;
+
+      this._backdropKey = key;
+      if (!this._backdropCanvas) {
+        this._backdropCanvas = document.createElement("canvas");
+      }
+      const bw = Math.round(w * this.dpr);
+      const bh = Math.round(h * this.dpr);
+      if (this._backdropCanvas.width !== bw || this._backdropCanvas.height !== bh) {
+        this._backdropCanvas.width = bw;
+        this._backdropCanvas.height = bh;
+      }
+
+      const b = this._backdropCanvas.getContext("2d", { alpha: false });
+      b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      // 1. Multi-stop realistic twilight sky gradient
+      const skyGrad = b.createLinearGradient(0, 0, 0, horizonY);
+      skyGrad.addColorStop(0, rgbStr(a.skyTop));
+      skyGrad.addColorStop(0.52, rgbStr(a.skyMid));
+      skyGrad.addColorStop(0.84, rgbStr(a.skyHorizon));
+      skyGrad.addColorStop(1, rgbStr(a.skyGlow));
+      b.fillStyle = skyGrad;
+      b.fillRect(0, 0, w, horizonY + 2);
+
+      // Soft warm coastal atmospheric haze hugging the small-town hills
+      if (a.villageGlow > 0.08) {
+        const leftHaze = b.createRadialGradient(
+          w * 0.14,
+          horizonY - h * 0.015,
+          6,
+          w * 0.14,
+          horizonY - h * 0.015,
+          w * 0.24
+        );
+        leftHaze.addColorStop(0, `rgba(240, 178, 108, ${(a.villageGlow * 0.14).toFixed(3)})`);
+        leftHaze.addColorStop(0.5, `rgba(210, 142, 94, ${(a.villageGlow * 0.05).toFixed(3)})`);
+        leftHaze.addColorStop(1, "rgba(210, 142, 94, 0)");
+        b.fillStyle = leftHaze;
+        b.fillRect(0, horizonY - h * 0.24, w * 0.44, h * 0.25);
+
+        const rightHaze = b.createRadialGradient(
+          w * 0.91,
+          horizonY - h * 0.01,
+          4,
+          w * 0.91,
+          horizonY - h * 0.01,
+          w * 0.14
+        );
+        rightHaze.addColorStop(0, `rgba(238, 174, 106, ${(a.villageGlow * 0.1).toFixed(3)})`);
+        rightHaze.addColorStop(1, "rgba(238, 174, 106, 0)");
+        b.fillStyle = rightHaze;
+        b.fillRect(w * 0.75, horizonY - h * 0.16, w * 0.25, h * 0.17);
+      }
+
+      // 2. Far atmospheric misty coastal mountain ridge (aerial perspective)
+      const farRidgeColor = lerpRgb(a.hillFar, a.skyHorizon, 0.36);
+      b.fillStyle = rgbStr(farRidgeColor);
+      b.beginPath();
+      b.moveTo(0, horizonY + 1);
+      b.lineTo(0, horizonY - h * 0.102);
+      b.bezierCurveTo(w * 0.13, horizonY - h * 0.142, w * 0.28, horizonY - h * 0.068, w * 0.44, horizonY - h * 0.024);
+      b.bezierCurveTo(w * 0.50, horizonY - h * 0.010, w * 0.56, horizonY - h * 0.004, w * 0.63, horizonY + 1);
+      b.lineTo(w * 0.68, horizonY + 1);
+      b.bezierCurveTo(w * 0.78, horizonY - h * 0.058, w * 0.90, horizonY - h * 0.118, w, horizonY - h * 0.082);
+      b.lineTo(w, horizonY + 1);
+      b.closePath();
+      b.fill();
+
+      // 3. Mid wooded coastal hillside with subtle organic pine/ridge contour (tapers smoothly to sea!)
+      b.fillStyle = rgbStr(a.hillFar);
+      b.beginPath();
+      b.moveTo(0, horizonY + 1);
+      const ridgeSteps = 72;
+      for (let i = 0; i <= ridgeSteps; i++) {
+        const nx = (i / ridgeSteps) * 0.45;
+        const fade = smoothstep((0.45 - nx) / 0.09);
+        const treeJitter = (Math.sin(nx * 240) * 0.0018 + Math.cos(nx * 410) * 0.0011) * fade;
+        const y = horizonY - (this._hillElevAt(nx) + Math.max(0, treeJitter)) * h;
+        b.lineTo(nx * w, Math.min(horizonY + 1, y));
+      }
+      b.lineTo(w * 0.45, horizonY + 1);
+      b.closePath();
+      b.fill();
+
+      // Right wooded headland hill (tapers smoothly down to the cove inlet)
+      b.beginPath();
+      b.moveTo(w * 0.69, horizonY + 1);
+      for (let i = 0; i <= 48; i++) {
+        const nx = 0.69 + (i / 48) * 0.31;
+        const fade = smoothstep((nx - 0.69) / 0.08);
+        const treeJitter = (Math.sin(nx * 260) * 0.0017 + Math.cos(nx * 430) * 0.0011) * fade;
+        const y = horizonY - (this._hillElevAt(nx) + Math.max(0, treeJitter)) * h;
+        b.lineTo(nx * w, Math.min(horizonY + 1, y));
+      }
+      b.lineTo(w, horizonY + 1);
+      b.closePath();
+      b.fill();
+
+      // 4. Small Coastal Town Terraced Cottages & Boathouses (aspect-balanced so mobile & PC look natural!)
+      const townHScale = Math.min(h, w * 0.92);
+      const houseBase = lerpRgb(a.hillNear, a.hillFar, 0.55);
+      for (const hSpec of this.villageHouses) {
+        const bx = hSpec.nx * w;
+        const bw = Math.max(5.5, hSpec.nw * w);
+        const bh = Math.max(4.5, hSpec.nh * townHScale);
+        const baseY = horizonY - hSpec.elev * townHScale + 1;
+        const wallTop = baseY - bh;
+        const roofH = hSpec.roof === "chapel" ? bh * 0.82 : hSpec.roof === "shed" ? bh * 0.3 : bh * 0.46;
+
+        b.fillStyle = rgbStr(lerpRgb(houseBase, a.hillNear, 0.35 + hSpec.shade));
+        b.beginPath();
+        if (hSpec.roof === "gable") {
+          b.moveTo(bx, baseY);
+          b.lineTo(bx, wallTop);
+          b.lineTo(bx + bw * 0.5, wallTop - roofH);
+          b.lineTo(bx + bw, wallTop);
+          b.lineTo(bx + bw, baseY);
+        } else if (hSpec.roof === "hip") {
+          b.moveTo(bx, baseY);
+          b.lineTo(bx, wallTop);
+          b.lineTo(bx + bw * 0.22, wallTop - roofH);
+          b.lineTo(bx + bw * 0.78, wallTop - roofH);
+          b.lineTo(bx + bw, wallTop);
+          b.lineTo(bx + bw, baseY);
+        } else if (hSpec.roof === "chapel") {
+          b.moveTo(bx, baseY);
+          b.lineTo(bx, wallTop);
+          b.lineTo(bx + bw * 0.36, wallTop - roofH * 0.45);
+          b.lineTo(bx + bw * 0.5, wallTop - roofH * 1.4);
+          b.lineTo(bx + bw * 0.64, wallTop - roofH * 0.45);
+          b.lineTo(bx + bw, wallTop);
+          b.lineTo(bx + bw, baseY);
+        } else {
+          b.moveTo(bx, baseY);
+          b.lineTo(bx, wallTop - roofH);
+          b.lineTo(bx + bw, wallTop);
+          b.lineTo(bx + bw, baseY);
+        }
+        b.closePath();
+        b.fill();
+
+        if (hSpec.chimney) {
+          const chW = Math.max(1.3, bw * 0.11);
+          b.fillRect(bx + bw * 0.72, wallTop - roofH * 0.9, chW, roofH * 0.6);
+        }
+      }
+
+      // 5. Stone Harbor Seawall, Small Wooden Jetty & Near Headland Lip
+      b.fillStyle = rgbStr(a.hillNear);
+      // Left stone seawall hugging waterfront cottages
+      b.fillRect(0, horizonY - 2.6, w * 0.305, 4);
+      // Small wooden breakwater/jetty jutting gently into the left cove
+      b.fillRect(w * 0.302, horizonY - 1.5, w * 0.036, 2.4);
+      for (let p = 0; p < 5; p++) {
+        b.fillRect(w * (0.305 + p * 0.008), horizonY - 3.2, 1.4, 4.5);
+      }
+
+      // Right headland shoreline lip under lighthouse
+      b.beginPath();
+      b.moveTo(w * 0.71, horizonY + 2);
+      b.bezierCurveTo(w * 0.775, horizonY - h * 0.034, w * 0.85, horizonY - h * 0.022, w * 0.92, horizonY + 2);
+      b.closePath();
+      b.fill();
+
+      // Tiny moored coastal fishing boats along quiet cove water's edge
+      b.fillStyle = rgbStr(lerpRgb(a.hillNear, [4, 8, 13], 0.45));
+      for (const boat of this.mooredBoats) {
+        const bx = boat.nx * w;
+        const bl = boat.len * (w < 640 ? 0.72 : 1);
+        b.beginPath();
+        b.moveTo(bx - bl * 0.5, horizonY - 0.5);
+        b.lineTo(bx + bl * 0.5, horizonY - 0.5);
+        b.lineTo(bx + bl * 0.36, horizonY + 2.2);
+        b.lineTo(bx - bl * 0.36, horizonY + 2.2);
+        b.closePath();
+        b.fill();
+        if (boat.mast) {
+          b.fillRect(bx - 0.5, horizonY - bl * 0.82, 1, bl * 0.82);
+        }
+      }
+
+      // 6. Realistic Tapered Stone Headland Lighthouse (tower, gallery rail, lantern room & cap)
+      const lhX = w * 0.775;
+      const lhBaseY = horizonY - h * 0.023;
+      const lhH = Math.max(19, h * 0.036);
+      const lhTopY = lhBaseY - lhH;
+      const lhBody = lerpRgb(a.hillNear, [28, 38, 48], 0.25);
+
+      b.fillStyle = rgbStr(lhBody);
+      b.beginPath();
+      b.moveTo(lhX - 3.8, lhBaseY + 3);
+      b.lineTo(lhX - 2.3, lhTopY + 3);
+      b.lineTo(lhX + 2.3, lhTopY + 3);
+      b.lineTo(lhX + 3.8, lhBaseY + 3);
+      b.closePath();
+      b.fill();
+
+      // Lighthouse gallery deck & dark conical cupola roof
+      b.fillStyle = rgbStr(a.hillNear);
+      b.fillRect(lhX - 3.6, lhTopY + 2.2, 7.2, 1.5);
+      b.beginPath();
+      b.moveTo(lhX - 2.6, lhTopY - 1.2);
+      b.lineTo(lhX, lhTopY - 4.4);
+      b.lineTo(lhX + 2.6, lhTopY - 1.2);
+      b.closePath();
+      b.fill();
+
+      // 7. Realistic Deep Coastal Ocean Base + Horizon Skylight Sheen + Shoreline Ambient Shadow
+      const waterGrad = b.createLinearGradient(0, horizonY, 0, h);
+      waterGrad.addColorStop(0, rgbStr(a.waterTop));
+      waterGrad.addColorStop(0.38, rgbStr(a.waterMid));
+      waterGrad.addColorStop(1, rgbStr(a.waterDeep));
+      b.fillStyle = waterGrad;
+      b.fillRect(0, horizonY, w, h - horizonY);
+
+      const sheenGrad = b.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.34);
+      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.22));
+      sheenGrad.addColorStop(0.55, rgbStr(a.skyHorizon, 0.06));
+      sheenGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
+      b.fillStyle = sheenGrad;
+      b.fillRect(0, horizonY, w, (h - horizonY) * 0.34);
+
+      // Soft seamless shoreline ambient occlusion shadow (feathered horizontally — zero vertical seams!)
+      const leftShadow = b.createRadialGradient(w * 0.16, horizonY, 10, w * 0.16, horizonY, w * 0.32);
+      leftShadow.addColorStop(0, "rgba(4, 10, 16, 0.34)");
+      leftShadow.addColorStop(0.7, "rgba(4, 10, 16, 0.14)");
+      leftShadow.addColorStop(1, "rgba(4, 10, 16, 0)");
+      b.save();
+      b.beginPath();
+      b.rect(0, horizonY, w, 26);
+      b.clip();
+      b.fillStyle = leftShadow;
+      b.fillRect(0, horizonY, w * 0.52, 26);
+
+      const rightShadow = b.createRadialGradient(w * 0.88, horizonY, 8, w * 0.88, horizonY, w * 0.24);
+      rightShadow.addColorStop(0, "rgba(4, 10, 16, 0.32)");
+      rightShadow.addColorStop(0.7, "rgba(4, 10, 16, 0.12)");
+      rightShadow.addColorStop(1, "rgba(4, 10, 16, 0)");
+      b.fillStyle = rightShadow;
+      b.fillRect(w * 0.62, horizonY, w * 0.38, 26);
+      b.restore();
+    }
+
     render() {
       const ctx = this.ctx;
       const w = this.width;
@@ -995,37 +1438,35 @@ window.Tidepost = window.Tidepost || {};
       const horizonY = this.getHorizonY();
       const a = this.currentAtmo;
 
-      // 1. Sky Gradient
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
-      skyGrad.addColorStop(0, rgbStr(a.skyTop));
-      skyGrad.addColorStop(0.55, rgbStr(a.skyMid));
-      skyGrad.addColorStop(0.87, rgbStr(a.skyHorizon));
-      skyGrad.addColorStop(1, rgbStr(a.skyGlow));
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, w, horizonY + 2);
+      // 1. Blit Cached Realistic Sky + Layered Hills + Small Coastal Town + Ocean Base (1 draw call!)
+      this._ensureBackdrop(w, h, horizonY, a);
+      ctx.drawImage(this._backdropCanvas, 0, 0, w, h);
 
-      // 2. Stars (fast fillRect for crisp 1-2px stars, skipping faint mobile stars)
+      // 2. Natural Twinkling Stars (delicate crisp points, never blocky)
       if (a.starAlpha > 0.02) {
-        const minStarAlpha = this.isMobile ? 0.04 : 0.015;
+        const minStarAlpha = this.isMobile ? 0.05 : 0.02;
         for (const s of this.stars) {
-          const tw = 0.55 + 0.45 * Math.sin(this.time * s.speed + s.phase);
-          const alpha = a.starAlpha * tw * (1 - s.ny / 0.48);
+          const tw = 0.62 + 0.38 * Math.sin(this.time * s.speed + s.phase);
+          const alpha = a.starAlpha * s.brightness * tw * (1 - s.ny / 0.46);
           if (alpha <= minStarAlpha) continue;
+          const sx = s.nx * w;
+          const sy = s.ny * h;
           ctx.fillStyle = s.warm
-            ? `rgba(255, 240, 210, ${alpha.toFixed(2)})`
-            : `rgba(215, 232, 248, ${alpha.toFixed(2)})`;
-          const d = s.r * 1.75;
-          ctx.fillRect(s.nx * w - d * 0.5, s.ny * h - d * 0.5, d, d);
+            ? `rgba(255, 240, 214, ${alpha.toFixed(2)})`
+            : `rgba(218, 234, 248, ${alpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
-      // 3. True Geometric Crescent Moon (cached offscreen canvas + pre-rendered halo sprite)
+      // 3. Realistic Crescent Moon with Faint Earthshine Disc (cached canvas + halo sprite)
       const moonX = w < 640 ? w * 0.84 : w * 0.165;
       const moonY = horizonY * (w < 640 ? 0.65 : 0.34);
       if (a.moonAlpha > 0.03) {
         ctx.save();
-        ctx.globalAlpha = a.moonAlpha * 0.3;
-        ctx.drawImage(this.moonHaloSprite, moonX - 118, moonY - 118, 236, 236);
+        ctx.globalAlpha = a.moonAlpha * 0.28;
+        ctx.drawImage(this.moonHaloSprite, moonX - 110, moonY - 110, 220, 220);
 
         const moonKey = `${a.moonColor[0]},${a.moonColor[1]},${a.moonColor[2]}`;
         if (!this._moonCanvas || this._lastMoonKey !== moonKey) {
@@ -1037,14 +1478,21 @@ window.Tidepost = window.Tidepost || {};
           }
           const mCtx = this._moonCanvas.getContext("2d");
           mCtx.clearRect(0, 0, 64, 64);
+          // Luminous sunlit crescent
           mCtx.globalCompositeOperation = "source-over";
           mCtx.fillStyle = rgbStr(a.moonColor);
           mCtx.beginPath();
-          mCtx.arc(32, 32, 13, 0, Math.PI * 2);
+          mCtx.arc(32, 32, 12.5, 0, Math.PI * 2);
           mCtx.fill();
           mCtx.globalCompositeOperation = "destination-out";
           mCtx.beginPath();
-          mCtx.arc(38, 28.5, 11.6, 0, Math.PI * 2);
+          mCtx.arc(37.6, 28.6, 11.1, 0, Math.PI * 2);
+          mCtx.fill();
+          // Faint realistic earthshine on the shadowed lunar disc
+          mCtx.globalCompositeOperation = "destination-over";
+          mCtx.fillStyle = rgbStr(a.moonColor, 0.08);
+          mCtx.beginPath();
+          mCtx.arc(32, 32, 12.2, 0, Math.PI * 2);
           mCtx.fill();
           mCtx.globalCompositeOperation = "source-over";
         }
@@ -1054,37 +1502,22 @@ window.Tidepost = window.Tidepost || {};
         ctx.restore();
       }
 
-      // 4. Soft Drifting Clouds (cached radial sprite — zero gradient churn)
+      // 4. Soft Drifting Twilight Clouds (cached sprite — zero gradient churn)
       ctx.save();
       for (const cl of this.clouds) {
         const cx = cl.nx * w;
         const cy = cl.ny * h;
         const cw = cl.w * w;
         const ch = cl.h * h;
-        ctx.globalAlpha = cl.alpha * 1.25;
+        ctx.globalAlpha = cl.alpha * 1.15;
         ctx.drawImage(this.cloudSprite, cx - cw * 0.5, cy - ch, cw, ch * 2);
       }
       ctx.restore();
 
-      // 5. Distant Headlands, Glowing Coastal City Skyline & Lighthouse
-      this._drawHeadlandsAndCity(ctx, w, h, horizonY, a);
+      // 5. Animated Small-Town Cottage Lights, Dock Lamps & Sweeping Lighthouse Beam
+      this._drawTownLightsAndLighthouse(ctx, w, h, horizonY, a);
 
-      // 6. Water Plane
-      const waterGrad = ctx.createLinearGradient(0, horizonY, 0, h);
-      waterGrad.addColorStop(0, rgbStr(a.waterTop));
-      waterGrad.addColorStop(0.45, rgbStr(a.waterMid));
-      waterGrad.addColorStop(1, rgbStr(a.waterDeep));
-      ctx.fillStyle = waterGrad;
-      ctx.fillRect(0, horizonY, w, h - horizonY);
-
-      // Horizon sheen on upper water
-      const sheenGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.34);
-      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.22));
-      sheenGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
-      ctx.fillStyle = sheenGrad;
-      ctx.fillRect(0, horizonY, w, (h - horizonY) * 0.34);
-
-      // Organic moonlight shimmer glints on water (zero per-line gradients)
+      // 6. Broken Organic Specular Moonlight Glints on Dark Water
       if (a.moonAlpha > 0.08) {
         const glintCount = this.isMobile ? 16 : 24;
         ctx.save();
@@ -1092,13 +1525,13 @@ window.Tidepost = window.Tidepost || {};
         for (let i = 0; i < glintCount; i++) {
           const f = i / glintCount;
           const ry = horizonY + 10 + Math.pow(f, 1.55) * (h - horizonY - 48);
-          const sway = Math.sin(this.time * 0.72 + i * 1.15) * (5 + f * 16) + Math.cos(i * 2.7) * (3 + f * 9);
-          const segW = (10 + f * 44) * (0.45 + 0.55 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
+          const sway = Math.sin(this.time * 0.72 + i * 1.15) * (4 + f * 14) + Math.cos(i * 2.7) * (2.5 + f * 8);
+          const segW = (8 + f * 38) * (0.4 + 0.6 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
           const glintAlpha = a.moonAlpha * (0.095 - f * 0.072) * (0.55 + 0.45 * Math.sin(this.time * 1.3 + i * 2.1));
           if (glintAlpha <= 0.008) continue;
 
           ctx.strokeStyle = rgbStr(a.moonColor, glintAlpha);
-          ctx.lineWidth = 1.2 + f * 1.1;
+          ctx.lineWidth = 1.1 + f * 1.0;
           ctx.beginPath();
           ctx.moveTo(moonX + sway - segW * 0.5, ry);
           ctx.lineTo(moonX + sway + segW * 0.5, ry);
@@ -1107,22 +1540,22 @@ window.Tidepost = window.Tidepost || {};
         ctx.restore();
       }
 
-      // Shimmering City Lights Water Reflections beneath distant skyline
-      this._drawCityWaterReflections(ctx, w, h, horizonY, a);
+      // Shimmering Broken Small-Town Water Reflections beneath Waterfront & Cottages
+      this._drawTownWaterReflections(ctx, w, h, horizonY, a);
 
-      // Gentle horizontal water glints (single batched path!)
+      // Subtle Moving Ocean Wave Facets catching twilight sky (single batched path!)
       ctx.save();
-      ctx.strokeStyle = rgbStr(a.skyGlow, 0.085);
+      ctx.strokeStyle = rgbStr(a.skyGlow, 0.068);
       ctx.lineWidth = 1;
       ctx.beginPath();
-      const waveGlints = this.isMobile ? 10 : 16;
-      for (let i = 0; i < waveGlints; i++) {
-        const f = (i + 0.5) / waveGlints;
-        const y = horizonY + 12 + Math.pow(f, 1.35) * (h - horizonY - 22);
-        const offset = ((this.time * (4 + f * 8) + i * 97) % (w + 180)) - 90;
-        const len = 36 + f * 74;
-        ctx.moveTo(offset, y);
-        ctx.lineTo(offset + len, y);
+      const facetCount = this.isMobile ? 14 : this.waterFacets.length;
+      for (let i = 0; i < facetCount; i++) {
+        const wf = this.waterFacets[i];
+        const y = horizonY + 10 + wf.depth * (h - horizonY - 20);
+        const x = ((wf.fx * (w + 160) + this.time * wf.speed) % (w + 160)) - 80;
+        const waveLen = wf.len * (0.65 + 0.35 * Math.sin(this.time * 0.6 + wf.phase));
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + waveLen, y);
       }
       ctx.stroke();
       ctx.restore();
@@ -1224,230 +1657,130 @@ window.Tidepost = window.Tidepost || {};
       }
     }
 
-    _drawHeadlandsAndCity(ctx, w, h, horizonY, a) {
-      // Soft warm urban nightglow dome rising behind left city skyline & right town
-      if (a.villageGlow > 0.08) {
-        const leftGlow = ctx.createRadialGradient(
-          w * 0.145,
-          horizonY - h * 0.01,
-          8,
-          w * 0.145,
-          horizonY - h * 0.01,
-          w * 0.24
-        );
-        leftGlow.addColorStop(0, `rgba(242, 178, 102, ${(a.villageGlow * 0.22).toFixed(3)})`);
-        leftGlow.addColorStop(0.48, `rgba(218, 142, 92, ${(a.villageGlow * 0.08).toFixed(3)})`);
-        leftGlow.addColorStop(1, "rgba(218, 142, 92, 0)");
-        ctx.fillStyle = leftGlow;
-        ctx.fillRect(0, horizonY - h * 0.25, w * 0.45, h * 0.26);
-
-        const rightGlow = ctx.createRadialGradient(
-          w * 0.9,
-          horizonY - h * 0.01,
-          6,
-          w * 0.9,
-          horizonY - h * 0.01,
-          w * 0.14
-        );
-        rightGlow.addColorStop(0, `rgba(240, 176, 106, ${(a.villageGlow * 0.15).toFixed(3)})`);
-        rightGlow.addColorStop(1, "rgba(240, 176, 106, 0)");
-        ctx.fillStyle = rightGlow;
-        ctx.fillRect(w * 0.72, horizonY - h * 0.18, w * 0.28, h * 0.19);
-      }
-
-      // Far coastal mountain ridge behind city
-      ctx.fillStyle = rgbStr(a.hillFar);
-      ctx.beginPath();
-      ctx.moveTo(0, horizonY + 1);
-      ctx.lineTo(0, horizonY - h * 0.095);
-      ctx.bezierCurveTo(w * 0.11, horizonY - h * 0.132, w * 0.24, horizonY - h * 0.052, w * 0.36, horizonY - h * 0.016);
-      ctx.bezierCurveTo(w * 0.43, horizonY - h * 0.002, w * 0.48, horizonY, w * 0.53, horizonY + 1);
-      ctx.lineTo(w * 0.67, horizonY + 1);
-      ctx.bezierCurveTo(w * 0.75, horizonY - h * 0.044, w * 0.88, horizonY - h * 0.105, w, horizonY - h * 0.068);
-      ctx.lineTo(w, horizonY + 1);
-      ctx.closePath();
-      ctx.fill();
-
-      // Distant City Skyline Silhouettes + Lit Windows
-      const baseCityColor = lerpRgb(a.hillNear, a.hillFar, 0.35);
-      for (const b of this.cityBuildings) {
-        const bx = b.nx * w;
-        const bw = Math.max(7, b.nw * w);
-        const bh = Math.max(12, b.nh * h);
-        const by = horizonY - bh + 2;
-
-        ctx.fillStyle = rgbStr(lerpRgb(baseCityColor, [7, 13, 20], b.shadeOffset));
-        ctx.fillRect(bx, by, bw, bh);
-
-        // Optional subtle rooftop antenna & gentle red harbor beacon on tallest towers
-        if (b.spire) {
-          const sx = bx + bw * 0.5;
-          ctx.strokeStyle = rgbStr(a.hillNear, 0.85);
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(sx, by);
-          ctx.lineTo(sx, by - 9);
-          ctx.stroke();
-
-          if (a.villageGlow > 0.12) {
-            const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(this.time * 1.4 + b.beaconPhase), 3);
-            ctx.fillStyle = `rgba(235, 112, 92, ${(a.villageGlow * blink * 0.85).toFixed(3)})`;
-            ctx.beginPath();
-            ctx.arc(sx, by - 9.5, 1.35, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // Tiny glowing apartment & office windows
-        if (a.villageGlow > 0.06) {
-          const winW = Math.max(1.2, Math.min(2.4, bw * 0.14));
-          const winH = Math.max(1.3, Math.min(2.6, bh * 0.045));
-          for (const win of b.windows) {
-            const flick = 0.78 + 0.22 * Math.sin(this.time * win.twinkleSpeed + win.twinklePhase);
-            const alpha = a.villageGlow * win.brightness * flick * 0.92;
-            const wx = bx + 2 + win.fx * Math.max(2, bw - 4) - winW * 0.5;
-            const wy = by + 3 + win.fy * Math.max(4, bh - 7) - winH * 0.5;
-            ctx.fillStyle = `rgba(${win.color}, ${alpha.toFixed(3)})`;
-            ctx.fillRect(wx, wy, winW, winH);
-          }
-        }
-      }
-
-      // Near coastal headland lip along shoreline
-      ctx.fillStyle = rgbStr(a.hillNear);
-      ctx.beginPath();
-      ctx.moveTo(w * 0.71, horizonY + 2);
-      ctx.bezierCurveTo(w * 0.78, horizonY - h * 0.036, w * 0.85, horizonY - h * 0.025, w * 0.91, horizonY + 2);
-      ctx.closePath();
-      ctx.fill();
-
-      // Waterfront Promenade Streetlamps ribbon (cached warm sprite — zero gradients)
+    _drawTownLightsAndLighthouse(ctx, w, h, horizonY, a) {
+      // 1. Scattered Warm Small-Town Cottage Windows & Winding Hillside Lane Lamps
+      const townHScale = Math.min(h, w * 0.92);
       if (a.villageGlow > 0.06) {
         ctx.save();
-        for (const lamp of this.promenadeLights) {
+        for (const lt of this.townLights) {
+          const lx = lt.nx * w;
+          const ly = horizonY - lt.elev * townHScale;
+          const flick = 0.84 + 0.16 * Math.sin(this.time * lt.speed + lt.phase);
+          const alpha = a.villageGlow * lt.brightness * flick;
+
+          // Subtle soft halo on hill lamps & brighter cottage panes (cached sprite — 0 gradients!)
+          if (lt.isLamp || lt.brightness > 0.78) {
+            const gR = lt.glowSize * (this.isMobile ? 0.82 : 1);
+            ctx.globalAlpha = alpha * (lt.isLamp ? 0.46 : 0.26);
+            ctx.drawImage(this.warmLampSprite, lx - gR, ly - gR, gR * 2, gR * 2);
+          }
+
+          ctx.globalAlpha = alpha * 0.94;
+          ctx.fillStyle = `rgb(${lt.color})`;
+          ctx.fillRect(lx - lt.w * 0.5, ly - lt.h * 0.5, lt.w, lt.h);
+        }
+
+        // 2. Cozy Harbor Seawall & Jetty Lamps (unevenly spaced like a real sleepy port)
+        for (const lamp of this.dockLamps) {
           const lx = lamp.nx * w;
-          const ly = horizonY - 2.2;
-          const flick = 0.82 + 0.18 * Math.sin(this.time * 1.1 + lamp.phase);
+          const ly = horizonY - 2.6;
+          const flick = 0.84 + 0.16 * Math.sin(this.time * 1.05 + lamp.phase);
           const alpha = a.villageGlow * lamp.strength * flick;
 
-          ctx.globalAlpha = alpha * 0.82;
+          ctx.globalAlpha = alpha * 0.72;
           ctx.drawImage(this.warmLampSprite, lx - 6.5, ly - 6.5, 13, 13);
 
-          ctx.globalAlpha = alpha * 0.95;
-          ctx.fillStyle = "#fff5dc";
+          ctx.globalAlpha = alpha * 0.96;
+          ctx.fillStyle = "#fff4d8";
           ctx.fillRect(lx - 1, ly - 1, 2, 2);
         }
         ctx.restore();
       }
 
-      // Headland Lighthouse on right promontory
+      // 3. Sweeping Volumetric Lighthouse Beam & Glowing Glass Lantern Room
       const lhX = w * 0.775;
-      const lhBaseY = horizonY - h * 0.024;
-      const lhH = Math.max(18, h * 0.034);
+      const lhBaseY = horizonY - h * 0.023;
+      const lhH = Math.max(19, h * 0.036);
       const lhTopY = lhBaseY - lhH;
 
       const sweepPhase = this.breathActive
         ? this.breathPhase
         : 0.5 + 0.5 * Math.sin(this.time * 0.42);
-      const beamAlpha = a.lighthouseAlpha * (0.45 + 0.55 * sweepPhase);
+      const beamAlpha = a.lighthouseAlpha * (0.42 + 0.58 * sweepPhase);
 
       if (beamAlpha > 0.02) {
         ctx.save();
         const beamLen = w * 0.34;
-        const spread = h * 0.072;
+        const spread = h * 0.068;
         const gradLeft = ctx.createLinearGradient(lhX, lhTopY, lhX - beamLen, lhTopY - spread * 0.3);
-        gradLeft.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.72).toFixed(3)})`);
-        gradLeft.addColorStop(0.55, `rgba(245, 212, 146, ${(beamAlpha * 0.18).toFixed(3)})`);
+        gradLeft.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.68).toFixed(3)})`);
+        gradLeft.addColorStop(0.55, `rgba(245, 212, 146, ${(beamAlpha * 0.16).toFixed(3)})`);
         gradLeft.addColorStop(1, "rgba(245, 212, 146, 0)");
 
         ctx.fillStyle = gradLeft;
         ctx.beginPath();
         ctx.moveTo(lhX, lhTopY);
         ctx.lineTo(lhX - beamLen, lhTopY - spread);
-        ctx.lineTo(lhX - beamLen, lhTopY + spread * 0.45);
+        ctx.lineTo(lhX - beamLen, lhTopY + spread * 0.42);
         ctx.closePath();
         ctx.fill();
 
-        const gradRight = ctx.createLinearGradient(lhX, lhTopY, lhX + beamLen * 0.45, lhTopY - spread * 0.2);
-        gradRight.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.42).toFixed(3)})`);
+        const gradRight = ctx.createLinearGradient(lhX, lhTopY, lhX + beamLen * 0.42, lhTopY - spread * 0.2);
+        gradRight.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.36).toFixed(3)})`);
         gradRight.addColorStop(1, "rgba(245, 212, 146, 0)");
         ctx.fillStyle = gradRight;
         ctx.beginPath();
         ctx.moveTo(lhX, lhTopY);
-        ctx.lineTo(lhX + beamLen * 0.45, lhTopY - spread * 0.45);
-        ctx.lineTo(lhX + beamLen * 0.45, lhTopY + spread * 0.22);
+        ctx.lineTo(lhX + beamLen * 0.42, lhTopY - spread * 0.42);
+        ctx.lineTo(lhX + beamLen * 0.42, lhTopY + spread * 0.2);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
       }
 
-      ctx.fillStyle = rgbStr(a.hillNear);
-      ctx.beginPath();
-      ctx.moveTo(lhX - 3.6, lhBaseY + 3);
-      ctx.lineTo(lhX - 2.1, lhTopY);
-      ctx.lineTo(lhX + 2.1, lhTopY);
-      ctx.lineTo(lhX + 3.6, lhBaseY + 3);
-      ctx.closePath();
-      ctx.fill();
-
+      // Warm glass lantern room core & subtle halo
       ctx.save();
-      ctx.globalAlpha = 0.88 * (0.55 + 0.45 * sweepPhase);
-      ctx.drawImage(this.warmLampSprite, lhX - 16, lhTopY - 16, 32, 32);
+      ctx.globalAlpha = 0.85 * (0.55 + 0.45 * sweepPhase);
+      ctx.drawImage(this.warmLampSprite, lhX - 15, lhTopY - 15, 30, 30);
+      ctx.fillStyle = "#fff6de";
+      ctx.fillRect(lhX - 1.4, lhTopY - 1, 2.8, 2.8);
       ctx.restore();
     }
 
-    _drawCityWaterReflections(ctx, w, h, horizonY, a) {
+    _drawTownWaterReflections(ctx, w, h, horizonY, a) {
       if (a.villageGlow <= 0.05) return;
       ctx.save();
       ctx.lineCap = "round";
 
-      // Soft feathered elliptical warm glows beneath left city skyline & right town (no hard edges)
+      // Soft warm coastal bounce on dark water directly under the village & hamlet (cached sprite, 0 gradients!)
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, horizonY, w, h - horizonY);
       ctx.clip();
-
-      const drawShoreGlow = (cx, rx, ry, alpha) => {
-        ctx.save();
-        ctx.translate(cx, horizonY);
-        ctx.scale(1, ry / rx);
-        const g = ctx.createRadialGradient(0, 0, rx * 0.06, 0, 0, rx);
-        g.addColorStop(0, `rgba(242, 186, 110, ${alpha.toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(232, 168, 96, ${(alpha * 0.42).toFixed(3)})`);
-        g.addColorStop(1, "rgba(232, 168, 96, 0)");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, rx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      };
-
-      drawShoreGlow(w * 0.14, w * 0.24, h * 0.145, a.villageGlow * 0.2);
-      drawShoreGlow(w * 0.91, w * 0.15, h * 0.105, a.villageGlow * 0.15);
+      ctx.globalAlpha = a.villageGlow * 0.14;
+      ctx.drawImage(this.warmLampSprite, w * -0.05, horizonY - h * 0.08, w * 0.42, h * 0.18);
+      ctx.globalAlpha = a.villageGlow * 0.1;
+      ctx.drawImage(this.warmLampSprite, w * 0.78, horizonY - h * 0.06, w * 0.26, h * 0.13);
       ctx.restore();
 
-      // Vertical dancing shimmer reflections of promenade & skyline lights
-      const stepStride = this.isMobile ? 2 : 1;
-      for (let i = 0; i < this.promenadeLights.length; i += stepStride) {
-        const lamp = this.promenadeLights[i];
+      // Delicate broken undulating water reflections beneath dock lamps & cottage windows
+      for (let i = 0; i < this.dockLamps.length; i++) {
+        const lamp = this.dockLamps[i];
         const lx = lamp.nx * w;
-        const flick = 0.72 + 0.28 * Math.sin(this.time * 1.15 + lamp.phase);
-        const isTallDistrict = lamp.nx > 0.06 && lamp.nx < 0.22;
-        const depthSteps = this.isMobile
-          ? (isTallDistrict ? 5 : 4)
-          : (isTallDistrict ? 8 : 5);
-        const maxLen = (isTallDistrict ? 62 : 34) * (h / 820);
+        const flick = 0.76 + 0.24 * Math.sin(this.time * 1.15 + lamp.phase);
+        const depthSteps = this.isMobile ? 5 : 8;
+        const maxLen = lamp.reflDepth * (h / 820);
 
         for (let s = 0; s < depthSteps; s++) {
           const sf = s / depthSteps;
-          const ry = horizonY + 4 + Math.pow(sf, 1.2) * maxLen;
-          const sway = Math.sin(this.time * 1.85 + s * 0.9 + lamp.phase) * (1.5 + sf * 4.2);
-          const sw = (2.8 + sf * 5.2) * (0.7 + 0.3 * Math.sin(this.time * 2.4 + s + i));
-          const segAlpha = a.villageGlow * lamp.strength * flick * (1 - sf) * (1 - sf) * 0.32;
+          const ry = horizonY + 3 + Math.pow(sf, 1.25) * maxLen;
+          const sway = Math.sin(this.time * 1.85 + s * 1.1 + lamp.phase) * (1.2 + sf * 3.8);
+          const sw = (2.2 + sf * 4.4) * (0.65 + 0.35 * Math.sin(this.time * 2.3 + s + i));
+          const segAlpha = a.villageGlow * lamp.strength * flick * (1 - sf) * (1 - sf) * 0.3;
           if (segAlpha <= 0.01) continue;
 
           ctx.strokeStyle = `rgba(${lamp.color}, ${segAlpha.toFixed(2)})`;
-          ctx.lineWidth = 1.2 + sf * 0.6;
+          ctx.lineWidth = 1.05 + sf * 0.45;
           ctx.beginPath();
           ctx.moveTo(lx + sway - sw * 0.5, ry);
           ctx.lineTo(lx + sway + sw * 0.5, ry);
@@ -1647,45 +1980,20 @@ window.Tidepost = window.Tidepost || {};
         ctx.stroke();
       }
 
-      // Cedar raft tray
-      ctx.fillStyle = "#162028";
-      ctx.beginPath();
-      ctx.moveTo(-baseW * 0.52, -baseH * 0.35);
-      ctx.lineTo(baseW * 0.52, -baseH * 0.35);
-      ctx.lineTo(baseW * 0.44, baseH * 0.85);
-      ctx.lineTo(-baseW * 0.44, baseH * 0.85);
-      ctx.closePath();
-      ctx.fill();
+      // Pre-rendered 3D-shaded mulberry-paper lantern craft + subtle flickering candle core
+      const craftSprite = this.lanternSprites[l.pigment.id];
+      if (craftSprite) {
+        const drawW = (80 / 2.2) * scale;
+        const drawH = (96 / 2.2) * scale;
+        const anchorY = (82 / 2.2) * scale;
+        ctx.drawImage(craftSprite, -drawW * 0.5, -anchorY, drawW, drawH);
+      }
 
-      // Paper lantern body (crisp paper fill + cached inner candle core sprite — ZERO gradients!)
-      const topW = bodyW * 0.88;
-      const botW = bodyW;
-      ctx.fillStyle = l.pigment.paper;
-      ctx.beginPath();
-      ctx.moveTo(-botW * 0.48, -baseH * 0.25);
-      ctx.lineTo(-topW * 0.5, -bodyH);
-      ctx.lineTo(topW * 0.5, -bodyH);
-      ctx.lineTo(botW * 0.48, -baseH * 0.25);
-      ctx.closePath();
-      ctx.fill();
-
-      // Inner warm candle core (cached sprite)
-      const flameR = bodyW * 0.48 * flicker;
+      // Live flickering candle heart inside translucent mulberry paper
+      const flameR = bodyW * 0.44 * flicker;
+      ctx.globalAlpha = alpha * (0.48 + 0.34 * flicker);
       ctx.drawImage(this.coreSprite, -flameR, -bodyH * 0.4 - flameR, flameR * 2, flameR * 2);
-
-      // Fine vertical bamboo frame ribs
-      ctx.strokeStyle = "rgba(26, 31, 36, 0.32)";
-      ctx.lineWidth = Math.max(0.8, 1.05 * scale);
-      ctx.beginPath();
-      ctx.moveTo(-botW * 0.48, -baseH * 0.25);
-      ctx.lineTo(-topW * 0.5, -bodyH);
-      ctx.lineTo(topW * 0.5, -bodyH);
-      ctx.lineTo(botW * 0.48, -baseH * 0.25);
-      ctx.moveTo(-botW * 0.18, -baseH * 0.25);
-      ctx.lineTo(-topW * 0.19, -bodyH);
-      ctx.moveTo(botW * 0.18, -baseH * 0.25);
-      ctx.lineTo(topW * 0.19, -bodyH);
-      ctx.stroke();
+      ctx.globalAlpha = alpha;
 
       if (!l.data.isCompanion) {
         ctx.fillStyle = "rgba(255, 248, 224, 0.82)";
@@ -1698,24 +2006,37 @@ window.Tidepost = window.Tidepost || {};
     }
 
     _drawPierFraming(ctx, w, h, a) {
-      const woodColor = rgbStr(lerpRgb(a.waterDeep, [9, 14, 20], 0.65));
+      const woodColor = rgbStr(lerpRgb(a.waterDeep, [7, 11, 16], 0.72));
+      const rimColor = rgbStr(lerpRgb(a.moonColor, a.skyHorizon, 0.55), 0.14);
       ctx.save();
-      ctx.fillStyle = woodColor;
 
-      const pW = clamp(w * 0.018, 12, 22);
-      ctx.fillRect(w * 0.025, h - 78, pW, 82);
-      ctx.fillRect(w * 0.025 + pW * 1.9, h - 46, pW * 0.75, 50);
-      ctx.fillRect(w - w * 0.025 - pW, h - 72, pW, 76);
+      const pW = clamp(w * 0.016, 11, 20);
+      const drawPiling = (px, ph, widthFactor = 1, moonLeft = true) => {
+        const pw = pW * widthFactor;
+        const py = h - ph;
+        ctx.fillStyle = woodColor;
+        ctx.fillRect(px, py, pw, ph + 4);
+        // Subtle weathered rounded top cap & moonlit edge catch
+        ctx.beginPath();
+        ctx.ellipse(px + pw * 0.5, py, pw * 0.5, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rimColor;
+        ctx.fillRect(moonLeft ? px + pw - 1.5 : px, py + 1, 1.5, ph);
+      };
+
+      drawPiling(w * 0.022, 74, 1, true);
+      drawPiling(w * 0.022 + pW * 1.85, 44, 0.76, true);
+      drawPiling(w - w * 0.022 - pW, 68, 1, false);
 
       ctx.strokeStyle = woodColor;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.5;
       const sway = Math.sin(this.time * 0.8) * 5;
       const reeds = [
-        [w * 0.014, 92, -6],
-        [w * 0.022, 114, 4],
-        [w * 0.058, 68, 7],
-        [w * 0.962, 86, -5],
-        [w * 0.981, 108, -9]
+        [w * 0.014, 90, -6],
+        [w * 0.022, 110, 4],
+        [w * 0.056, 66, 7],
+        [w * 0.962, 84, -5],
+        [w * 0.981, 104, -9]
       ];
       for (const [rx, rh, lean] of reeds) {
         ctx.beginPath();
