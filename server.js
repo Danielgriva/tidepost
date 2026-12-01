@@ -1,10 +1,11 @@
 /* Tidepost — Shared Public Harbor Server & Real-Time Sync (Zero Dependencies)
  * - Persists public lanterns in data/lanterns.json so PC, phones, and all visitors
  *   share the exact same harbor and can search everyone's messages by name.
- * - Broadcasts live lantern launches & warm witness ripples via Server-Sent Events (SSE).
- * - Dedicated live music search bar powered by official YouTube Data API v3 &
- *   Spotify Web API (when configured in .env) + Deezer's official public Music API
- *   (zero-key fallback so live song search & instant autoplay work immediately).
+ * - Direct shareable lantern lookup (GET /api/lanterns/:id) for sealed envelope links.
+ * - Private author-only quiet whispers (verified via creator ownerToken; never exposed publicly).
+ * - Persistent witness counts without broadcasting wave animations to other screens.
+ * - Dedicated live music search bar (YouTube Data API v3 / Spotify Web API when configured,
+ *   plus Deezer's official public Music API zero-key fallback).
  */
 
 const http = require("http");
@@ -49,6 +50,9 @@ const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const SP_ID_RE = /^[a-zA-Z0-9]{22}$/;
 const DZ_ID_RE = /^\d{1,15}$/;
 
+// Basic harsh-abuse filter to keep private whispers gentle
+const HARSH_WORDS_RE = /\b(kill\s+yourself|kys|go\s+die)\b/i;
+
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -70,6 +74,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-24T13:15:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 3,
     song: null
   },
   {
@@ -82,6 +88,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-25T15:40:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 5,
     song: null
   },
   {
@@ -94,6 +102,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-26T14:20:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 4,
     song: null
   },
   {
@@ -106,6 +116,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-27T11:05:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 2,
     song: null
   },
   {
@@ -118,6 +130,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-28T16:50:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 6,
     song: null
   },
   {
@@ -130,6 +144,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-29T12:30:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 3,
     song: null
   },
   {
@@ -142,6 +158,8 @@ const SEED_LANTERNS = [
     createdAt: "2026-11-30T10:12:00.000Z",
     released: false,
     isSeed: true,
+    allowWhispers: false,
+    witnessCount: 4,
     song: null
   }
 ];
@@ -184,12 +202,42 @@ function persistStore() {
 }
 
 function toPublicLantern(item) {
-  const { ownerHash, ...pub } = item;
-  return pub;
+  // Strip private ownerHash and private author-only whispers from every public response
+  const { ownerHash, whispers, ...rest } = item;
+  return {
+    ...rest,
+    allowWhispers: item.isSeed ? false : item.allowWhispers !== false,
+    witnessCount: typeof item.witnessCount === "number" ? item.witnessCount : 0
+  };
 }
 
 function hashToken(token) {
   return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
+function verifyOwner(lantern, ownerToken) {
+  return Boolean(
+    lantern &&
+      lantern.ownerHash &&
+      ownerToken &&
+      typeof ownerToken === "string" &&
+      hashToken(ownerToken) === lantern.ownerHash
+  );
+}
+
+// Gentle per-IP anti-spam rate limiter for whispers (max 8 per minute)
+const whisperRateMap = new Map();
+
+function checkWhisperRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const recent = (whisperRateMap.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 8) {
+    return false;
+  }
+  recent.push(now);
+  whisperRateMap.set(ip, recent);
+  return true;
 }
 
 // =============================================================================
@@ -337,7 +385,6 @@ async function searchDeezerApi(query) {
     if (!resp.ok) return [];
     const data = await resp.json();
     const items = Array.isArray(data.data) ? data.data : [];
-    // Prefer tracks with licensed previews first, but never drop valid songs if preview is empty
     const sorted = [...items].sort((a, b) => Number(Boolean(b && b.preview)) - Number(Boolean(a && a.preview)));
     return sorted
       .filter((t) => t && t.id && t.title)
@@ -370,7 +417,6 @@ async function handleMusicSearch(query, res) {
   const hasSp = Boolean(SPOTIFY_CLIENT_ID && SPOTIFY_CLIENT_SECRET);
 
   try {
-    // Prefer official YouTube Data API v3 / Spotify Web API when keys are configured
     if (hasYt || hasSp) {
       const [ytResults, spResults] = await Promise.all([
         hasYt ? searchYouTubeApi(clean).catch(() => []) : Promise.resolve([]),
@@ -387,7 +433,6 @@ async function handleMusicSearch(query, res) {
       }
     }
 
-    // Zero-key official live music catalog via Deezer Public API (real tracks + licensed previews)
     const dzResults = await searchDeezerApi(clean);
     return sendJson(res, 200, { results: dzResults });
   } catch (_) {
@@ -538,7 +583,16 @@ async function handleRequest(req, res) {
     });
   }
 
-  // 3. POST /api/lanterns
+  // 2b. GET /api/lanterns/:id (single public lantern lookup for direct shared links)
+  const singleLanternMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)$/);
+  if (req.method === "GET" && singleLanternMatch) {
+    const id = singleLanternMatch[1];
+    const target = lanterns.find((l) => l.id === id && !l.released);
+    if (!target) return sendJson(res, 404, { error: "Lantern not found or already set adrift." });
+    return sendJson(res, 200, { lantern: toPublicLantern(target) });
+  }
+
+  // 3. POST /api/lanterns (publish a public lantern)
   if (req.method === "POST" && pathname === "/api/lanterns") {
     try {
       const body = await readJsonBody(req);
@@ -550,6 +604,7 @@ async function handleRequest(req, res) {
       const ritual = VALID_RITUALS.has(body.ritual) ? body.ritual : "keep";
       const pigment = VALID_PIGMENTS.has(body.pigment) ? body.pigment : "beeswax";
       const song = sanitizeSong(body.song);
+      const allowWhispers = body.allowWhispers !== false;
 
       const ownerToken = crypto.randomBytes(18).toString("hex");
       const record = {
@@ -559,6 +614,9 @@ async function handleRequest(req, res) {
         recipient,
         message,
         song,
+        allowWhispers,
+        witnessCount: 0,
+        whispers: [],
         createdAt: new Date().toISOString(),
         released: false,
         ownerHash: hashToken(ownerToken)
@@ -576,17 +634,107 @@ async function handleRequest(req, res) {
     }
   }
 
-  // 4. POST /api/lanterns/:id/witness
+  // 4. POST /api/lanterns/:id/witness (persists count; wave animation stays local to clicker!)
   const witnessMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/witness$/);
   if (req.method === "POST" && witnessMatch) {
     const id = witnessMatch[1];
     const target = lanterns.find((l) => l.id === id && !l.released);
     if (!target) return sendJson(res, 404, { error: "Lantern not found." });
-    broadcastEvent("lantern:witnessed", { id });
-    return sendJson(res, 200, { ok: true });
+    target.witnessCount = (typeof target.witnessCount === "number" ? target.witnessCount : 0) + 1;
+    persistStore();
+    // Broadcast count metadata only (never fires a wave animation on other people's screens!)
+    broadcastEvent("lantern:witnessCount", { id, witnessCount: target.witnessCount });
+    return sendJson(res, 200, { ok: true, witnessCount: target.witnessCount });
   }
 
-  // 5. POST /api/lanterns/:id/release
+  // 5. POST /api/lanterns/:id/whispers (visitor slips a private whisper to the lantern's author)
+  const whisperPostMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/whispers$/);
+  if (req.method === "POST" && whisperPostMatch) {
+    try {
+      const id = whisperPostMatch[1];
+      const target = lanterns.find((l) => l.id === id && !l.released);
+      if (!target) return sendJson(res, 404, { error: "Lantern not found." });
+      if (target.isSeed || target.allowWhispers === false) {
+        return sendJson(res, 403, { error: "This lantern is resting quietly without whispers." });
+      }
+
+      const clientIp = req.socket.remoteAddress || "local";
+      if (!checkWhisperRateLimit(clientIp)) {
+        return sendJson(res, 429, { error: "Please pause a moment before sending another whisper." });
+      }
+
+      const body = await readJsonBody(req);
+      const text = String(body.text || "").trim().slice(0, 160);
+      const from = String(body.from || "").trim().slice(0, 40);
+
+      if (text.length < 2) {
+        return sendJson(res, 400, { error: "Write a short quiet whisper before sending." });
+      }
+      if (HARSH_WORDS_RE.test(text)) {
+        return sendJson(res, 400, { error: "Please keep whispers kind and gentle." });
+      }
+
+      if (!Array.isArray(target.whispers)) target.whispers = [];
+      const whisper = {
+        id: `w-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+        from,
+        text,
+        createdAt: new Date().toISOString()
+      };
+      target.whispers.unshift(whisper);
+      if (target.whispers.length > 60) target.whispers = target.whispers.slice(0, 60);
+      persistStore();
+
+      // Privacy-safe ping: only broadcasts lantern id (never whisper content!)
+      broadcastEvent("lantern:whispered", { id });
+      return sendJson(res, 201, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || "Could not send whisper." });
+    }
+  }
+
+  // 5b. POST /api/lanterns/:id/whispers/read (strictly author-only via ownerToken!)
+  const whisperReadMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/whispers\/read$/);
+  if (req.method === "POST" && whisperReadMatch) {
+    try {
+      const id = whisperReadMatch[1];
+      const body = await readJsonBody(req);
+      const target = lanterns.find((l) => l.id === id);
+      if (!target) return sendJson(res, 404, { error: "Lantern not found." });
+      if (!verifyOwner(target, body.ownerToken)) {
+        return sendJson(res, 403, { error: "Only the author can read whispers on this lantern." });
+      }
+      return sendJson(res, 200, {
+        whispers: Array.isArray(target.whispers) ? target.whispers : []
+      });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || "Could not load whispers." });
+    }
+  }
+
+  // 5c. POST /api/lanterns/:id/whispers/:wid/dismiss (strictly author-only)
+  const whisperDismissMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/whispers\/([a-zA-Z0-9_-]+)\/dismiss$/);
+  if (req.method === "POST" && whisperDismissMatch) {
+    try {
+      const id = whisperDismissMatch[1];
+      const wid = whisperDismissMatch[2];
+      const body = await readJsonBody(req);
+      const target = lanterns.find((l) => l.id === id);
+      if (!target) return sendJson(res, 404, { error: "Lantern not found." });
+      if (!verifyOwner(target, body.ownerToken)) {
+        return sendJson(res, 403, { error: "Only the author can dismiss whispers on this lantern." });
+      }
+      if (Array.isArray(target.whispers)) {
+        target.whispers = target.whispers.filter((w) => w.id !== wid);
+        persistStore();
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message || "Could not dismiss whisper." });
+    }
+  }
+
+  // 6. POST /api/lanterns/:id/release (creator-only)
   const releaseMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/release$/);
   if (req.method === "POST" && releaseMatch) {
     try {
@@ -594,7 +742,7 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const target = lanterns.find((l) => l.id === id);
       if (!target) return sendJson(res, 404, { error: "Lantern not found." });
-      if (!target.ownerHash || !body.ownerToken || hashToken(body.ownerToken) !== target.ownerHash) {
+      if (!verifyOwner(target, body.ownerToken)) {
         return sendJson(res, 403, { error: "Only the person who lit this lantern can release it." });
       }
       target.released = true;
@@ -606,18 +754,18 @@ async function handleRequest(req, res) {
     }
   }
 
-  // 6. GET /api/songs/search?q=... (Dedicated Live Music Search Bar)
+  // 7. GET /api/songs/search?q=...
   if (req.method === "GET" && pathname === "/api/songs/search") {
     return handleMusicSearch(urlObj.searchParams.get("q") || "", res);
   }
 
-  // 7. GET /api/songs/stream/deezer/:id (Fresh non-expiring official preview redirect)
+  // 8. GET /api/songs/stream/deezer/:id
   const dzStreamMatch = pathname.match(/^\/api\/songs\/stream\/deezer\/(\d{1,15})$/);
   if (req.method === "GET" && dzStreamMatch) {
     return handleDeezerStreamRedirect(dzStreamMatch[1], res);
   }
 
-  // 8. Static File Serving
+  // 9. Static File Serving
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.writeHead(405);
     return res.end("Method Not Allowed");

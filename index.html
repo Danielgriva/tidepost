@@ -17,8 +17,8 @@
     rel="stylesheet"
   />
 
-  <link rel="stylesheet" href="styles/tokens.css?v=6" />
-  <link rel="stylesheet" href="styles/main.css?v=6" />
+  <link rel="stylesheet" href="styles/tokens.css?v=8" />
+  <link rel="stylesheet" href="styles/main.css?v=8" />
 </head>
 <body>
   <main class="harbor-stage" id="harbor-stage">
@@ -335,10 +335,17 @@
               <div class="pigment-list" role="radiogroup" aria-labelledby="pigment-group-label" id="pigment-list"></div>
             </div>
 
-            <label class="trace-toggle" id="no-trace-wrap" hidden>
-              <input type="checkbox" id="no-trace-check" />
-              <span>Keep private &amp; dissolve</span>
-            </label>
+            <div class="paper-toggles-group">
+              <label class="trace-toggle" id="allow-whispers-wrap">
+                <input type="checkbox" id="allow-whispers-check" checked />
+                <span>Welcome quiet whispers</span>
+              </label>
+
+              <label class="trace-toggle" id="no-trace-wrap" hidden>
+                <input type="checkbox" id="no-trace-check" />
+                <span>Keep private &amp; dissolve</span>
+              </label>
+            </div>
           </div>
 
           <p class="public-harbor-note" id="public-harbor-note">
@@ -467,6 +474,12 @@
             </div>
           </div>
 
+          <!-- Poetic Witness Echo Line -->
+          <div class="reader-witness-echo" id="reader-witness-echo" hidden>
+            <span class="witness-echo-dot" aria-hidden="true"></span>
+            <span id="reader-witness-echo-text"></span>
+          </div>
+
           <div class="reader-actions">
             <button type="button" class="paper-btn-primary" id="reader-witness-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -476,28 +489,125 @@
               <span id="reader-witness-label">Send warm light</span>
             </button>
 
+            <button type="button" class="paper-btn-secondary" id="reader-copy-link-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.1 0l2.1-2.1a5 5 0 0 0-7.1-7.1l-1.2 1.2" />
+                <path d="M14 11a5 5 0 0 0-7.1 0l-2.1 2.1a5 5 0 0 0 7.1 7.1l1.2-1.2" />
+              </svg>
+              <span id="reader-copy-link-label">Copy link</span>
+            </button>
+
             <button type="button" class="paper-btn-secondary" id="reader-keepsake-btn">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 4v11" />
                 <path d="m7.5 11.5 4.5 4.5 4.5-4.5" />
                 <path d="M4 19.5h16" />
               </svg>
-              <span>Save keepsake card</span>
+              <span>Save card</span>
             </button>
 
             <button type="button" class="paper-btn-quiet" id="reader-release-btn" hidden>
               Let it drift away
             </button>
           </div>
+
+          <!-- Visitor Private Whisper Composer (only shown to non-authors when enabled) -->
+          <div class="whisper-section" id="whisper-composer-section" hidden>
+            <div class="whisper-section-head">
+              <span class="whisper-section-title">Leave a quiet whisper</span>
+              <span class="whisper-privacy-tag">Private · only the author can read it</span>
+            </div>
+
+            <div class="whisper-chips" id="whisper-chips">
+              <button type="button" class="whisper-chip" data-phrase="I read this and I'm glad you're here.">I read this and I'm glad you're here.</button>
+              <button type="button" class="whisper-chip" data-phrase="Sending quiet warmth across the water.">Sending quiet warmth.</button>
+              <button type="button" class="whisper-chip" data-phrase="You're not alone tonight.">You're not alone tonight.</button>
+            </div>
+
+            <div class="whisper-input-row">
+              <label class="sr-only" for="whisper-text-input">Write a gentle 1-line whisper</label>
+              <input
+                type="text"
+                id="whisper-text-input"
+                class="whisper-text-input"
+                maxlength="160"
+                autocomplete="off"
+                placeholder="Write a gentle 1-line note for the author..."
+              />
+            </div>
+
+            <div class="whisper-submit-row">
+              <label class="sr-only" for="whisper-from-input">Your name (optional)</label>
+              <input
+                type="text"
+                id="whisper-from-input"
+                class="whisper-from-input"
+                maxlength="40"
+                autocomplete="off"
+                placeholder="Sign a name (optional)"
+              />
+              <button type="button" class="whisper-send-btn" id="whisper-send-btn">
+                Send whisper
+              </button>
+            </div>
+            <p class="whisper-feedback" id="whisper-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+
+          <!-- Author-Only Private Whisper Inbox (only fetched & shown to verified creator) -->
+          <div class="whisper-section" id="whisper-inbox-section" hidden>
+            <div class="whisper-section-head">
+              <span class="whisper-section-title" id="whisper-inbox-title">Quiet whispers left for you</span>
+              <span class="whisper-privacy-tag">Visible only on your device</span>
+            </div>
+            <div class="whisper-inbox-list" id="whisper-inbox-list"></div>
+          </div>
         </div>
       </article>
     </div>
+
+    <!-- ====================================================================
+         Receiver-Only Sealed Envelope Overlay (for ?lantern=<id> shared links)
+         ==================================================================== -->
+    <div class="envelope-backdrop" id="shared-envelope-backdrop" aria-hidden="true">
+      <div
+        class="envelope-card"
+        id="shared-envelope-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="envelope-heading"
+      >
+        <button type="button" class="envelope-close" id="envelope-close-btn" aria-label="Close envelope">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+
+        <button type="button" class="envelope-open-surface" id="envelope-open-btn">
+          <svg class="envelope-flap-svg" viewBox="0 0 360 112" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,0 L180,96 L360,0" fill="rgba(231, 222, 203, 0.58)" stroke="rgba(29, 39, 48, 0.14)" stroke-width="1.2" />
+          </svg>
+          <span class="envelope-wax-seal" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8.5 5.5h7l.9 10.5H7.6l.9-10.5Z" />
+              <path d="M6 16h12l-1 2.2H7L6 16Z" />
+              <path d="M12 9.4c.8 1 1.1 1.7 1.1 2.4a1.1 1.1 0 1 1-2.2 0c0-.7.3-1.4 1.1-2.4Z" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+
+          <div class="envelope-copy">
+            <span class="envelope-to" id="envelope-recipient" hidden></span>
+            <h2 class="envelope-heading" id="envelope-heading">A lantern was shared with you</h2>
+            <span class="envelope-cta">Tap to open</span>
+          </div>
+        </button>
+      </div>
+    </div>
   </main>
 
-  <script src="js/prompts.js?v=7"></script>
-  <script src="js/audio.js?v=7"></script>
-  <script src="js/harbor.js?v=7"></script>
-  <script src="js/keepsake.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/prompts.js?v=8"></script>
+  <script src="js/audio.js?v=8"></script>
+  <script src="js/harbor.js?v=8"></script>
+  <script src="js/keepsake.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

@@ -110,6 +110,9 @@ window.Tidepost = window.Tidepost || {};
       // Search highlight filter (Set of matching IDs or null)
       this.highlightIds = null;
 
+      // Receiver-only spotlight for a shared ?lantern=<id> link (glows brighter than all others)
+      this.sharedSpotlightId = null;
+
       // Interaction state
       this.hoveredLantern = null;
       this.draggedLantern = null;
@@ -316,6 +319,33 @@ window.Tidepost = window.Tidepost || {};
       this.highlightIds = idSetOrNull;
     }
 
+    setSharedSpotlightId(lanternId) {
+      this.sharedSpotlightId = lanternId || null;
+      if (!lanternId) return;
+      const node = this.lanterns.find((l) => l.id === lanternId);
+      if (node) {
+        // Bring the receiver's shared lantern gracefully into foreground-center cove
+        node.nx = 0.5;
+        node.ny = 0.72;
+        node.warmBoost = 1.25;
+        // Gently part nearby lanterns so the receiver's shared lantern floats clearly on open water
+        for (const other of this.lanterns) {
+          if (other.id === lanternId) continue;
+          const dx = other.nx - node.nx;
+          const dy = other.ny - node.ny;
+          if (Math.hypot(dx, dy) < 0.16) {
+            const dir = dx >= 0 ? 1 : -1;
+            other.nx = clamp(node.nx + dir * (0.19 + Math.abs(dx) * 0.4), 0.1, 0.9);
+          }
+        }
+        this.spawnRipple(node.nx * this.width, node.ny * this.height, {
+          color: node.pigment.reflection,
+          maxRadius: 128,
+          strength: 1.2
+        });
+      }
+    }
+
     setCyclePhase(phaseIndex) {
       const idx = ((phaseIndex % this.parsedAtmos.length) + this.parsedAtmos.length) % this.parsedAtmos.length;
       this.cycleClock = idx * this.cyclePhaseDuration;
@@ -398,6 +428,13 @@ window.Tidepost = window.Tidepost || {};
         progress: 0,
         color: node.pigment.reflection
       });
+    }
+
+    updateLanternWitnessCount(lanternId, witnessCount) {
+      const node = this.lanterns.find((l) => l.id === lanternId);
+      if (node && node.data && typeof witnessCount === "number") {
+        node.data.witnessCount = witnessCount;
+      }
     }
 
     _createLanternNode(data, index, total, justLaunched) {
@@ -1414,9 +1451,18 @@ window.Tidepost = window.Tidepost || {};
       const isHovered = l === this.hoveredLantern;
       const isSearchMatch = this.highlightIds ? this.highlightIds.has(l.id) : false;
       const isDimmedBySearch = this.highlightIds ? !isSearchMatch : false;
+      const isSharedSpotlight = Boolean(this.sharedSpotlightId && l.id === this.sharedSpotlightId);
+      const witnessWarmth = Math.min(0.26, ((l.data && l.data.witnessCount) || 0) * 0.045);
+      const spotlightPulse = isSharedSpotlight ? 0.5 + 0.5 * Math.sin(this.time * 1.9) : 0;
 
-      const boost = 1 + l.warmBoost * 0.55 + (isHovered ? 0.25 : 0) + (isSearchMatch ? 0.42 : 0);
-      const alpha = l.opacity * (isDimmedBySearch ? 0.36 : 1);
+      const boost =
+        1 +
+        witnessWarmth +
+        l.warmBoost * 0.55 +
+        (isHovered ? 0.25 : 0) +
+        (isSearchMatch ? 0.42 : 0) +
+        (isSharedSpotlight ? 0.65 + spotlightPulse * 0.22 : 0);
+      const alpha = l.opacity * (isDimmedBySearch && !isSharedSpotlight ? 0.36 : 1);
 
       const bodyW = 24 * scale;
       const bodyH = 29 * scale;
@@ -1459,16 +1505,40 @@ window.Tidepost = window.Tidepost || {};
         ctx.stroke();
       }
 
-      // 2. Soft Ambient Glow Aura
-      const glowR = (38 + l.warmBoost * 24 + (isHovered ? 12 : 0) + (isSearchMatch ? 16 : 0)) * scale;
+      // 2. Soft Ambient Glow Aura (noticeably brighter & fuller for receiver's shared spotlight)
+      const glowR =
+        (38 +
+          witnessWarmth * 30 +
+          l.warmBoost * 24 +
+          (isHovered ? 12 : 0) +
+          (isSearchMatch ? 16 : 0) +
+          (isSharedSpotlight ? 46 + spotlightPulse * 14 : 0)) *
+        scale;
       const aura = ctx.createRadialGradient(x, y - bodyH * 0.45, 2 * scale, x, y - bodyH * 0.45, glowR);
-      aura.addColorStop(0, `rgba(${l.pigment.glow}, ${(0.48 * flicker * Math.min(1.38, boost)).toFixed(3)})`);
-      aura.addColorStop(0.42, `rgba(${l.pigment.glow}, ${(0.16 * flicker).toFixed(3)})`);
+      const auraCoreAlpha = Math.min(0.86, (0.48 + (isSharedSpotlight ? 0.26 : 0)) * flicker * Math.min(1.55, boost));
+      aura.addColorStop(0, `rgba(${l.pigment.glow}, ${auraCoreAlpha.toFixed(3)})`);
+      aura.addColorStop(0.38, `rgba(${l.pigment.glow}, ${(auraCoreAlpha * (isSharedSpotlight ? 0.48 : 0.34)).toFixed(3)})`);
       aura.addColorStop(1, `rgba(${l.pigment.glow}, 0)`);
       ctx.fillStyle = aura;
       ctx.beginPath();
       ctx.arc(x, y - bodyH * 0.45, glowR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Receiver-only gentle breathing light halo rings on water
+      if (isSharedSpotlight) {
+        const ringExpand = 1.15 + spotlightPulse * 0.45;
+        ctx.strokeStyle = `rgba(255, 238, 192, ${(0.52 - spotlightPulse * 0.22).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 1.8 * scale, baseW * ringExpand, baseH * (1.7 + spotlightPulse * 0.7), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${l.pigment.glow}, ${(0.28 - spotlightPulse * 0.12).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(x, y + 1.8 * scale, baseW * (ringExpand + 0.55), baseH * (2.5 + spotlightPulse * 1.0), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       // 3. Faint Water Contact Meniscus Ring
       ctx.strokeStyle = `rgba(${l.pigment.reflection}, ${(0.18 * flicker).toFixed(3)})`;

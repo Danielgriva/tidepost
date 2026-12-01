@@ -50,27 +50,28 @@
     selectedSong: null,
 
     // Reader
-    activeReaderLantern: null
+    activeReaderLantern: null,
+    sharedLantern: null
   };
 
   function loadLocalMeta() {
     try {
       const owners = JSON.parse(localStorage.getItem(OWNERS_KEY) || "{}");
       if (owners && typeof owners === "object") state.ownerTokens = owners;
-    } catch (_) {}
+    } catch (_) { }
 
     try {
       const prefs = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
       if (typeof prefs.showSeededCompany === "boolean") {
         state.showSeededCompany = prefs.showSeededCompany;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function saveOwnerTokens() {
     try {
       localStorage.setItem(OWNERS_KEY, JSON.stringify(state.ownerTokens));
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function savePrefs() {
@@ -79,7 +80,7 @@
         PREFS_KEY,
         JSON.stringify({ showSeededCompany: state.showSeededCompany })
       );
-    } catch (_) {}
+    } catch (_) { }
   }
 
   function loadOfflineFallbackLanterns() {
@@ -143,6 +144,8 @@
     promptCycleBtn: document.getElementById("prompt-cycle-btn"),
     promptWhisper: document.getElementById("prompt-whisper"),
     pigmentList: document.getElementById("pigment-list"),
+    allowWhispersWrap: document.getElementById("allow-whispers-wrap"),
+    allowWhispersCheck: document.getElementById("allow-whispers-check"),
     noTraceWrap: document.getElementById("no-trace-wrap"),
     noTraceCheck: document.getElementById("no-trace-check"),
     publicHarborNote: document.getElementById("public-harbor-note"),
@@ -198,10 +201,31 @@
     readerSongCredit: document.getElementById("reader-song-credit"),
     readerEmbedFrame: document.getElementById("reader-embed-frame"),
 
+    readerWitnessEcho: document.getElementById("reader-witness-echo"),
+    readerWitnessEchoText: document.getElementById("reader-witness-echo-text"),
     readerWitnessBtn: document.getElementById("reader-witness-btn"),
     readerWitnessLabel: document.getElementById("reader-witness-label"),
+    readerCopyLinkBtn: document.getElementById("reader-copy-link-btn"),
+    readerCopyLinkLabel: document.getElementById("reader-copy-link-label"),
     readerKeepsakeBtn: document.getElementById("reader-keepsake-btn"),
-    readerReleaseBtn: document.getElementById("reader-release-btn")
+    readerReleaseBtn: document.getElementById("reader-release-btn"),
+
+    // Private Whispers (Visitor Composer & Author-Only Inbox)
+    whisperComposerSection: document.getElementById("whisper-composer-section"),
+    whisperChips: document.getElementById("whisper-chips"),
+    whisperTextInput: document.getElementById("whisper-text-input"),
+    whisperFromInput: document.getElementById("whisper-from-input"),
+    whisperSendBtn: document.getElementById("whisper-send-btn"),
+    whisperFeedback: document.getElementById("whisper-feedback"),
+    whisperInboxSection: document.getElementById("whisper-inbox-section"),
+    whisperInboxTitle: document.getElementById("whisper-inbox-title"),
+    whisperInboxList: document.getElementById("whisper-inbox-list"),
+
+    // Receiver-Only Sealed Envelope (?lantern=<id>)
+    envelopeBackdrop: document.getElementById("shared-envelope-backdrop"),
+    envelopeCloseBtn: document.getElementById("envelope-close-btn"),
+    envelopeOpenBtn: document.getElementById("envelope-open-btn"),
+    envelopeRecipient: document.getElementById("envelope-recipient")
   };
 
   // =========================================================================
@@ -285,7 +309,7 @@
       lanternAudio.pause();
       lanternAudio.removeAttribute("src");
       lanternAudio.load();
-    } catch (_) {}
+    } catch (_) { }
     els.readerSongFill.style.width = "0%";
     els.readerEmbedFrame.innerHTML = "";
     els.readerEmbedFrame.className = "reader-embed-frame";
@@ -351,7 +375,8 @@
     onLanternClick(data) {
       els.lanternTip.classList.remove("is-visible");
       closeSearchPanel();
-      openReader(data);
+      const fresh = state.publicLanterns.find((l) => l.id === data.id) || data;
+      openReader(fresh);
     },
     onLanternDissolved(data) {
       audio.playDissolve();
@@ -423,13 +448,39 @@
           const who = incoming.recipient ? ` (${incoming.recipient})` : "";
           showToast(`A new lantern was just set afloat${who}.`);
         }
+      } catch (_) { }
+    });
+
+    source.addEventListener("lantern:witnessCount", (e) => {
+      try {
+        const { id, witnessCount } = JSON.parse(e.data);
+        const item = state.publicLanterns.find((l) => l.id === id);
+        if (item && typeof witnessCount === "number") {
+          item.witnessCount = witnessCount;
+          harbor.updateLanternWitnessCount(id, witnessCount);
+          if (state.sharedLantern && state.sharedLantern.id === id) {
+            state.sharedLantern.witnessCount = witnessCount;
+          }
+          if (state.activeReaderLantern && state.activeReaderLantern.id === id) {
+            state.activeReaderLantern.witnessCount = witnessCount;
+            renderWitnessEcho(witnessCount);
+          }
+        }
       } catch (_) {}
     });
 
-    source.addEventListener("lantern:witnessed", (e) => {
+    source.addEventListener("lantern:whispered", (e) => {
       try {
         const { id } = JSON.parse(e.data);
-        if (id) harbor.sendWitnessLight(id);
+        if (!id || !isOwnedByMe(id)) return;
+        showToast("Someone left a quiet whisper on your lantern.", 4200);
+        if (
+          state.activeReaderLantern &&
+          state.activeReaderLantern.id === id &&
+          els.readerBackdrop.classList.contains("is-open")
+        ) {
+          loadAuthorWhispers(id);
+        }
       } catch (_) {}
     });
 
@@ -440,7 +491,7 @@
         state.publicLanterns = state.publicLanterns.filter((l) => l.id !== id);
         harbor.beginReleaseLantern(id);
         if (state.searchOpen) refreshSearchResults();
-      } catch (_) {}
+      } catch (_) { }
     });
   }
 
@@ -700,7 +751,7 @@
           }
           renderSearchList(fresh, query);
         }
-      } catch (_) {}
+      } catch (_) { }
     }, 180);
   }
 
@@ -904,6 +955,7 @@
 
   function updatePublicNote() {
     const isPrivateLetGo = state.ritual === "letgo" && els.noTraceCheck.checked;
+    els.allowWhispersWrap.hidden = isPrivateLetGo;
     els.publicHarborNote.textContent = isPrivateLetGo
       ? "Stays completely private on this screen and dissolves into embers without being saved."
       : "Shared publicly on the harbor so anyone — including the person you wrote to — can find it by name.";
@@ -1043,6 +1095,7 @@
       ? { ...state.selectedSong, lyric: lyricText }
       : null;
     const isPrivateDissolve = ritual === "letgo" && els.noTraceCheck.checked;
+    const allowWhispers = !isPrivateDissolve && els.allowWhispersCheck.checked;
 
     let launchedLantern = {
       id: `lantern-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1051,6 +1104,8 @@
       recipient,
       message,
       song,
+      allowWhispers,
+      witnessCount: 0,
       createdAt: new Date().toISOString(),
       released: false,
       noTrace: isPrivateDissolve
@@ -1061,7 +1116,7 @@
         const res = await fetch("/api/lanterns", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ritual, pigment, recipient, message, song })
+          body: JSON.stringify({ ritual, pigment, recipient, message, song, allowWhispers })
         });
         if (res.ok) {
           const data = await res.json();
@@ -1206,9 +1261,256 @@
     audio.setDucked(true);
   }
 
+  // =========================================================================
+  // Poetic Witness Echo, Copy Link, Private Author Whispers & Sealed Envelope
+  // =========================================================================
+
+  function renderWitnessEcho(count) {
+    const n = typeof count === "number" ? count : 0;
+    if (n <= 0) {
+      els.readerWitnessEcho.hidden = true;
+      return;
+    }
+    els.readerWitnessEchoText.textContent =
+      n === 1 ? "Warmed by 1 quiet light" : `Warmed by ${n} quiet lights`;
+    els.readerWitnessEcho.hidden = false;
+  }
+
+  async function copyTextReliable(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function handleCopyLanternLink() {
+    const lantern = state.activeReaderLantern;
+    if (!lantern) return;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?lantern=${encodeURIComponent(lantern.id)}`;
+    const ok = await copyTextReliable(shareUrl);
+    if (ok) {
+      els.readerCopyLinkLabel.textContent = "Link copied";
+      showToast("Shareable lantern link copied.");
+      setTimeout(() => {
+        els.readerCopyLinkLabel.textContent = "Copy link";
+      }, 2200);
+    } else {
+      showToast("Could not copy link automatically.");
+    }
+  }
+
+  function renderAuthorWhispersList(lanternId, whispers) {
+    els.whisperInboxList.innerHTML = "";
+    const count = whispers.length;
+    els.whisperInboxTitle.textContent =
+      count > 0 ? `Quiet whispers left for you (${count})` : "Quiet whispers left for you";
+
+    if (count === 0) {
+      const empty = document.createElement("p");
+      empty.className = "whisper-inbox-empty";
+      empty.textContent = "No whispers yet — any quiet notes left here stay private to you.";
+      els.whisperInboxList.appendChild(empty);
+      return;
+    }
+
+    for (const w of whispers) {
+      const row = document.createElement("div");
+      row.className = "whisper-note";
+
+      const body = document.createElement("div");
+      body.className = "whisper-note-body";
+
+      const p = document.createElement("p");
+      p.className = "whisper-note-text";
+      p.textContent = w.text;
+
+      const meta = document.createElement("div");
+      meta.className = "whisper-note-meta";
+      const fromPart = w.from ? `From ${w.from}` : "Anonymous traveler";
+      const datePart = formatShortDate(w.createdAt);
+      meta.textContent = datePart ? `${fromPart} · ${datePart}` : fromPart;
+
+      body.appendChild(p);
+      body.appendChild(meta);
+
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "whisper-dismiss-btn";
+      dismissBtn.setAttribute("aria-label", "Dismiss whisper");
+      dismissBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>';
+      dismissBtn.addEventListener("click", () => dismissAuthorWhisper(lanternId, w.id, row));
+
+      row.appendChild(body);
+      row.appendChild(dismissBtn);
+      els.whisperInboxList.appendChild(row);
+    }
+  }
+
+  async function loadAuthorWhispers(lanternId) {
+    if (!isServerBacked || !isOwnedByMe(lanternId)) return;
+    els.whisperInboxList.innerHTML = '<p class="whisper-inbox-empty">Checking quiet whispers...</p>';
+    try {
+      const res = await fetch(`/api/lanterns/${encodeURIComponent(lanternId)}/whispers/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ownerToken: state.ownerTokens[lanternId] })
+      });
+      if (!res.ok) {
+        els.whisperInboxSection.hidden = true;
+        return;
+      }
+      const data = await res.json();
+      if (!state.activeReaderLantern || state.activeReaderLantern.id !== lanternId) return;
+      renderAuthorWhispersList(lanternId, Array.isArray(data.whispers) ? data.whispers : []);
+    } catch (_) {
+      els.whisperInboxSection.hidden = true;
+    }
+  }
+
+  async function dismissAuthorWhisper(lanternId, whisperId, rowEl) {
+    if (!isServerBacked || !isOwnedByMe(lanternId)) return;
+    try {
+      const res = await fetch(
+        `/api/lanterns/${encodeURIComponent(lanternId)}/whispers/${encodeURIComponent(whisperId)}/dismiss`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ownerToken: state.ownerTokens[lanternId] })
+        }
+      );
+      if (res.ok) {
+        rowEl.remove();
+        if (els.whisperInboxList.children.length === 0) {
+          renderAuthorWhispersList(lanternId, []);
+        }
+      }
+    } catch (_) {}
+  }
+
+  async function handleSendWhisper() {
+    const lantern = state.activeReaderLantern;
+    if (!lantern || !isServerBacked) return;
+    const text = els.whisperTextInput.value.trim();
+    const from = els.whisperFromInput.value.trim();
+
+    if (text.length < 2) {
+      els.whisperFeedback.textContent = "Write a gentle line or choose a phrase above.";
+      els.whisperFeedback.classList.add("is-error");
+      els.whisperFeedback.hidden = false;
+      els.whisperTextInput.focus();
+      return;
+    }
+
+    els.whisperSendBtn.disabled = true;
+    els.whisperFeedback.hidden = true;
+    els.whisperFeedback.classList.remove("is-error");
+
+    try {
+      const res = await fetch(`/api/lanterns/${encodeURIComponent(lantern.id)}/whispers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, from })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        els.whisperFeedback.textContent = data.error || "Could not send whisper right now.";
+        els.whisperFeedback.classList.add("is-error");
+        els.whisperFeedback.hidden = false;
+        return;
+      }
+
+      els.whisperTextInput.value = "";
+      els.whisperFromInput.value = "";
+      els.whisperFeedback.textContent = "Your quiet whisper was slipped privately to the author.";
+      els.whisperFeedback.hidden = false;
+    } catch (_) {
+      els.whisperFeedback.textContent = "Could not reach the harbor right now.";
+      els.whisperFeedback.classList.add("is-error");
+      els.whisperFeedback.hidden = false;
+    } finally {
+      els.whisperSendBtn.disabled = false;
+    }
+  }
+
+  // Receiver-Only Sealed Envelope (?lantern=<id>)
+  function openSharedEnvelope(lantern) {
+    state.sharedLantern = lantern;
+    dismissWhisper();
+
+    // Ensure shared lantern is on the water and spotlighted ONLY on this receiver's screen
+    if (!state.publicLanterns.some((l) => l.id === lantern.id)) {
+      state.publicLanterns.unshift(lantern);
+      syncHarborWater();
+    }
+    harbor.setSharedSpotlightId(lantern.id);
+
+    if (lantern.recipient && lantern.recipient.trim()) {
+      els.envelopeRecipient.textContent = lantern.recipient.trim();
+      els.envelopeRecipient.hidden = false;
+    } else {
+      els.envelopeRecipient.hidden = true;
+    }
+
+    els.envelopeBackdrop.classList.add("is-open");
+    els.envelopeBackdrop.setAttribute("aria-hidden", "false");
+    setTimeout(() => els.envelopeOpenBtn.focus(), 80);
+  }
+
+  function closeSharedEnvelope(showGlowingHint = true) {
+    els.envelopeBackdrop.classList.remove("is-open");
+    els.envelopeBackdrop.setAttribute("aria-hidden", "true");
+    if (showGlowingHint && state.sharedLantern) {
+      // Keep the receiver-only bright spotlight glowing on the water after closing!
+      harbor.setSharedSpotlightId(state.sharedLantern.id);
+      showToast("Your shared lantern is glowing brightly.", 4000);
+    }
+  }
+
+  async function checkSharedLinkOnBoot() {
+    const sharedId = new URLSearchParams(window.location.search).get("lantern");
+    if (!sharedId) return;
+
+    let target = state.publicLanterns.find((l) => l.id === sharedId && !l.released);
+    if (!target && isServerBacked) {
+      try {
+        const res = await fetch(`/api/lanterns/${encodeURIComponent(sharedId)}`, {
+          headers: { Accept: "application/json" }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.lantern) target = data.lantern;
+        }
+      } catch (_) {}
+    }
+
+    if (target) {
+      openSharedEnvelope(target);
+    } else {
+      showToast("That shared lantern has already drifted past the horizon.", 4200);
+    }
+  }
+
   function openReader(lantern) {
     closeComposer();
     closeSearchPanel();
+    closeSharedEnvelope(false);
     dismissWhisper();
 
     state.activeReaderLantern = lantern;
@@ -1234,10 +1536,33 @@
     // Mount & auto-play dedicated song synchronously inside click handler
     mountSongInReader(lantern.song);
 
+    // Witness echo line
+    renderWitnessEcho(lantern.witnessCount || 0);
+
     els.readerWitnessBtn.classList.remove("is-sent");
     els.readerWitnessLabel.textContent = "Send warm light";
     els.readerWitnessBtn.hidden = Boolean(lantern.released);
+    els.readerCopyLinkBtn.hidden = Boolean(lantern.noTrace || lantern.released);
+    els.readerCopyLinkLabel.textContent = "Copy link";
     els.readerReleaseBtn.hidden = Boolean(!mine || lantern.released);
+
+    // Private Author-Only Whispers vs Visitor Whisper Composer
+    els.whisperTextInput.value = "";
+    els.whisperFromInput.value = "";
+    els.whisperFeedback.hidden = true;
+    els.whisperFeedback.classList.remove("is-error");
+
+    if (mine && isServerBacked && !lantern.noTrace && lantern.allowWhispers !== false) {
+      els.whisperComposerSection.hidden = true;
+      els.whisperInboxSection.hidden = false;
+      loadAuthorWhispers(lantern.id);
+    } else if (!mine && isServerBacked && lantern.allowWhispers !== false && !lantern.isSeed && !lantern.released) {
+      els.whisperInboxSection.hidden = true;
+      els.whisperComposerSection.hidden = false;
+    } else {
+      els.whisperComposerSection.hidden = true;
+      els.whisperInboxSection.hidden = true;
+    }
 
     els.readerBackdrop.classList.add("is-open");
     els.readerBackdrop.setAttribute("aria-hidden", "false");
@@ -1267,12 +1592,24 @@
     els.readerWitnessBtn.classList.add("is-sent");
     els.readerWitnessLabel.textContent = "Light sent";
     audio.playWitness();
+    // Golden ripple animation plays ONLY locally on the clicker's own screen!
     harbor.sendWitnessLight(lantern.id);
 
     if (isServerBacked && !lantern.noTrace) {
       fetch(`/api/lanterns/${encodeURIComponent(lantern.id)}/witness`, {
         method: "POST"
-      }).catch(() => {});
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.witnessCount === "number") {
+            lantern.witnessCount = data.witnessCount;
+            const cached = state.publicLanterns.find((l) => l.id === lantern.id);
+            if (cached) cached.witnessCount = data.witnessCount;
+            harbor.updateLanternWitnessCount(lantern.id, data.witnessCount);
+            renderWitnessEcho(data.witnessCount);
+          }
+        })
+        .catch(() => {});
     }
 
     setTimeout(() => {
@@ -1300,7 +1637,7 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ownerToken: state.ownerTokens[lantern.id] })
         });
-      } catch (_) {}
+      } catch (_) { }
     }
 
     state.publicLanterns = state.publicLanterns.filter((l) => l.id !== lantern.id);
@@ -1407,13 +1744,42 @@
   });
   els.readerSongPlay.addEventListener("click", toggleReaderAudioPlay);
   els.readerWitnessBtn.addEventListener("click", handleWitnessClick);
+  els.readerCopyLinkBtn.addEventListener("click", handleCopyLanternLink);
   els.readerKeepsakeBtn.addEventListener("click", handleKeepsakeDownload);
   els.readerReleaseBtn.addEventListener("click", handleReleaseExisting);
+
+  // Whispers (Visitor comfort phrase chips & send)
+  els.whisperChips.addEventListener("click", (e) => {
+    const chip = e.target.closest(".whisper-chip");
+    if (!chip) return;
+    els.whisperTextInput.value = chip.dataset.phrase || chip.textContent;
+    els.whisperTextInput.focus();
+  });
+  els.whisperSendBtn.addEventListener("click", handleSendWhisper);
+  els.whisperTextInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleSendWhisper();
+    }
+  });
+
+  // Receiver-Only Sealed Envelope
+  els.envelopeCloseBtn.addEventListener("click", () => closeSharedEnvelope(true));
+  els.envelopeBackdrop.addEventListener("click", (e) => {
+    if (e.target === els.envelopeBackdrop) closeSharedEnvelope(true);
+  });
+  els.envelopeOpenBtn.addEventListener("click", () => {
+    if (state.sharedLantern) {
+      openReader(state.sharedLantern);
+    }
+  });
 
   // Global Keyboard Shortcuts
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (els.composerBackdrop.classList.contains("is-open")) {
+      if (els.envelopeBackdrop.classList.contains("is-open")) {
+        closeSharedEnvelope(true);
+      } else if (els.composerBackdrop.classList.contains("is-open")) {
         closeComposer();
       } else if (els.readerBackdrop.classList.contains("is-open")) {
         closeReader();
@@ -1468,6 +1834,6 @@
   applyCompanions(state.showSeededCompany, false);
   armFirstGestureMusic();
   harbor.start();
-  hydrateHarbor();
+  hydrateHarbor().then(checkSharedLinkOnBoot);
   connectLiveStream();
 })();
