@@ -511,6 +511,68 @@ async function searchSpotifyApi(query) {
     .filter(Boolean);
 }
 
+const deezerPreviewCache = new Map();
+const DEEZER_CACHE_TTL_MS = 12 * 60 * 1000;
+
+function cacheDeezerPreview(trackId, previewUrl) {
+  if (!DZ_ID_RE.test(String(trackId || ""))) return;
+  if (!isAllowedHost(previewUrl, ["dzcdn.net", "deezer.com"])) return;
+  deezerPreviewCache.set(String(trackId), {
+    url: previewUrl,
+    expiresAt: Date.now() + DEEZER_CACHE_TTL_MS
+  });
+}
+
+function getCachedDeezerPreview(trackId) {
+  const entry = deezerPreviewCache.get(String(trackId));
+  if (!entry) return "";
+  if (Date.now() > entry.expiresAt) {
+    deezerPreviewCache.delete(String(trackId));
+    return "";
+  }
+  return entry.url;
+}
+
+async function fetchAndCacheDeezerPreview(trackId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const resp = await fetch(`https://api.deezer.com/track/${trackId}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" }
+    });
+    if (!resp.ok) return "";
+    const track = await resp.json();
+    const previewUrl = track && typeof track.preview === "string" ? track.preview : "";
+    if (!isAllowedHost(previewUrl, ["dzcdn.net", "deezer.com"])) return "";
+    cacheDeezerPreview(trackId, previewUrl);
+    return previewUrl;
+  } catch (_) {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function warmDeezerPreviewCache() {
+  const ids = [
+    ...new Set(
+      lanterns
+        .filter((l) => !l.released && l.song && l.song.provider === "deezer" && DZ_ID_RE.test(String(l.song.id)))
+        .map((l) => String(l.song.id))
+    )
+  ].slice(0, 16);
+
+  // Warm gently in background without blocking startup
+  ids.forEach((id, idx) => {
+    setTimeout(() => {
+      if (!getCachedDeezerPreview(id)) {
+        fetchAndCacheDeezerPreview(id).catch(() => {});
+      }
+    }, 150 + idx * 180);
+  });
+}
+
 async function searchDeezerApi(query) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6500);
@@ -527,15 +589,16 @@ async function searchDeezerApi(query) {
     return sorted
       .filter((t) => t && t.id && t.title)
       .slice(0, 6)
-      .map((t) =>
-        sanitizeSong({
+      .map((t) => {
+        if (t.preview) cacheDeezerPreview(String(t.id), t.preview);
+        return sanitizeSong({
           provider: "deezer",
           id: String(t.id),
           title: t.title,
           artist: (t.artist && t.artist.name) || "",
           artwork: (t.album && (t.album.cover_medium || t.album.cover)) || ""
-        })
-      )
+        });
+      })
       .filter(Boolean);
   } catch (err) {
     console.error("Deezer search failed:", err && err.message);
@@ -583,34 +646,17 @@ async function handleDeezerStreamRedirect(trackId, res) {
     res.writeHead(400);
     return res.end("Invalid track ID");
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
-  try {
-    const resp = await fetch(`https://api.deezer.com/track/${trackId}`, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" }
-    });
-    if (!resp.ok) {
-      res.writeHead(404);
-      return res.end("Preview unavailable");
-    }
-    const track = await resp.json();
-    const previewUrl = track && typeof track.preview === "string" ? track.preview : "";
-    if (!isAllowedHost(previewUrl, ["dzcdn.net", "deezer.com"])) {
-      res.writeHead(404);
-      return res.end("Preview unavailable");
-    }
-    res.writeHead(302, {
-      Location: previewUrl,
-      "Cache-Control": "no-store"
-    });
-    res.end();
-  } catch (_) {
-    res.writeHead(502);
-    res.end("Preview lookup failed");
-  } finally {
-    clearTimeout(timer);
+  const cached = getCachedDeezerPreview(trackId);
+  const previewUrl = cached || (await fetchAndCacheDeezerPreview(trackId));
+  if (!previewUrl) {
+    res.writeHead(404);
+    return res.end("Preview unavailable");
   }
+  res.writeHead(302, {
+    Location: previewUrl,
+    "Cache-Control": "private, max-age=300"
+  });
+  res.end();
 }
 
 // =============================================================================
@@ -984,6 +1030,8 @@ function getLocalLanIp() {
 }
 
 ensureStore();
+warmDeezerPreviewCache();
+setInterval(warmDeezerPreviewCache, 10 * 60 * 1000);
 
 const server = http.createServer((req, res) => {
   handleRequest(req, res).catch((err) => {

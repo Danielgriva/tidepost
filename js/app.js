@@ -1019,6 +1019,14 @@
     els.promptCycleBtn.querySelector("span").textContent = "Another prompt";
   }
 
+  function syncHarborBackgroundMode() {
+    const modalOpen =
+      els.composerBackdrop.classList.contains("is-open") ||
+      els.readerBackdrop.classList.contains("is-open") ||
+      els.envelopeBackdrop.classList.contains("is-open");
+    harbor.setBackgroundMode(modalOpen);
+  }
+
   function openComposer() {
     setBreathMode(false);
     closeSearchPanel();
@@ -1028,6 +1036,7 @@
     els.composerSheet.classList.remove("is-launching");
     els.composerBackdrop.classList.add("is-open");
     els.composerBackdrop.setAttribute("aria-hidden", "false");
+    syncHarborBackgroundMode();
     els.composerError.textContent = "";
     resetIgnitionUI();
     setTimeout(() => els.messageInput.focus(), 80);
@@ -1037,6 +1046,7 @@
     cancelHold();
     els.composerBackdrop.classList.remove("is-open");
     els.composerBackdrop.setAttribute("aria-hidden", "true");
+    syncHarborBackgroundMode();
   }
 
   let holdRaf = null;
@@ -1239,7 +1249,8 @@
       els.readerAudioPlayer.hidden = false;
       els.readerSongCard.hidden = false;
 
-      // Call play() synchronously inside user click gesture for reliable autoplay on PC & Mobile
+      // Duck & suspend Web Audio immediately before starting MP3 so mobile never mixes dual pipelines
+      audio.setDucked(true);
       setLanternAudioUI(false, "Starting song...");
       lanternAudio.src = isDeezer ? `/api/songs/stream/deezer/${song.id}` : song.previewUrl;
       const playPromise = lanternAudio.play();
@@ -1500,12 +1511,14 @@
 
     els.envelopeBackdrop.classList.add("is-open");
     els.envelopeBackdrop.setAttribute("aria-hidden", "false");
+    syncHarborBackgroundMode();
     setTimeout(() => els.envelopeOpenBtn.focus(), 80);
   }
 
   function closeSharedEnvelope(showGlowingHint = true) {
     els.envelopeBackdrop.classList.remove("is-open");
     els.envelopeBackdrop.setAttribute("aria-hidden", "true");
+    syncHarborBackgroundMode();
     if (showGlowingHint && state.sharedLantern) {
       // Keep the receiver-only bright spotlight glowing on the water after closing!
       harbor.setSharedSpotlightId(state.sharedLantern.id);
@@ -1599,6 +1612,7 @@
 
     els.readerBackdrop.classList.add("is-open");
     els.readerBackdrop.setAttribute("aria-hidden", "false");
+    syncHarborBackgroundMode();
     setTimeout(() => els.readerClose.focus(), 60);
   }
 
@@ -1606,6 +1620,7 @@
     stopAllReaderMusic();
     els.readerBackdrop.classList.remove("is-open");
     els.readerBackdrop.setAttribute("aria-hidden", "true");
+    syncHarborBackgroundMode();
   }
 
   function toggleReaderAudioPlay() {

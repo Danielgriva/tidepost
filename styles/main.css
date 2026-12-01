@@ -2397,6 +2397,42 @@ body.is-quiet-view .quiet-restore:hover {
 }
 
 /* ==========================================================================
+   Mobile GPU & Compositor Performance Tuning
+   ========================================================================== */
+
+.paper-sheet {
+  contain: layout style;
+}
+
+.sheet-backdrop,
+.harbor-toast {
+  will-change: opacity, transform;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  /* Avoid full-screen SVG feTurbulence + mix-blend-mode framebuffer readbacks on mobile GPUs */
+  .stage-grain {
+    display: none;
+  }
+
+  /* Lighter crisp blur keeps iOS frosted-glass look at ~4x lower mobile GPU cost */
+  .ios-search-field,
+  .ios-search-panel,
+  .glass-btn,
+  .pier-dock,
+  .harbor-toast,
+  .quiet-restore-btn {
+    backdrop-filter: blur(10px) saturate(145%);
+    -webkit-backdrop-filter: blur(10px) saturate(145%);
+  }
+
+  .sheet-backdrop {
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+}
+
+/* ==========================================================================
    Reduced Motion Preference
    ========================================================================== */
 
