@@ -333,10 +333,45 @@ function ensureStore() {
   }
 }
 
+let persistSeq = 0;
+const MAX_STORED_LANTERNS = 500;
+const MAX_WITNESS_KEYS = 5000;
+
 function persistStore() {
-  const tmpFile = `${DATA_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(lanterns, null, 2), "utf8");
-  fs.renameSync(tmpFile, DATA_FILE);
+  // Trim archived/released entries first if store ever exceeds MAX_STORED_LANTERNS
+  if (lanterns.length > MAX_STORED_LANTERNS) {
+    const active = lanterns.filter((l) => !l.released);
+    const archived = lanterns.filter((l) => l.released);
+    const keepArchived = Math.max(0, MAX_STORED_LANTERNS - active.length);
+    lanterns = [...active.slice(0, MAX_STORED_LANTERNS), ...archived.slice(0, keepArchived)];
+  }
+  persistSeq += 1;
+  const tmpFile = `${DATA_FILE}.${process.pid}.${persistSeq}.tmp`;
+  const payload = JSON.stringify(lanterns, null, 2);
+  try {
+    fs.writeFileSync(tmpFile, payload, "utf8");
+    try {
+      fs.renameSync(tmpFile, DATA_FILE);
+    } catch (renameErr) {
+      // Windows antivirus/indexer transient EPERM/EBUSY fallback: direct overwrite then cleanup tmp
+      fs.writeFileSync(DATA_FILE, payload, "utf8");
+      try {
+        fs.unlinkSync(tmpFile);
+      } catch (_) {}
+    }
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch (_) {}
+    throw err;
+  }
+}
+
+function cleanText(raw, maxLen) {
+  return String(raw || "")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    .trim()
+    .slice(0, maxLen);
 }
 
 function toPublicLantern(item) {
@@ -354,29 +389,51 @@ function hashToken(token) {
 }
 
 function verifyOwner(lantern, ownerToken) {
-  return Boolean(
-    lantern &&
-      lantern.ownerHash &&
-      ownerToken &&
-      typeof ownerToken === "string" &&
-      hashToken(ownerToken) === lantern.ownerHash
-  );
+  if (
+    !lantern ||
+    typeof lantern.ownerHash !== "string" ||
+    typeof ownerToken !== "string" ||
+    !ownerToken
+  ) {
+    return false;
+  }
+  const actualBuf = Buffer.from(hashToken(ownerToken), "utf8");
+  const expectedBuf = Buffer.from(lantern.ownerHash, "utf8");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 
-// Gentle per-IP anti-spam rate limiter for whispers (max 8 per minute)
-const whisperRateMap = new Map();
+// Auto-pruned sliding-window rate limiters per IP (protects against spam/flood DoS)
+const rateBuckets = new Map();
 
-function checkWhisperRateLimit(ip) {
+function checkRateLimit(bucketName, ip, maxRequests, windowMs = 60 * 1000) {
+  let map = rateBuckets.get(bucketName);
+  if (!map) {
+    map = new Map();
+    rateBuckets.set(bucketName, map);
+  }
   const now = Date.now();
-  const windowMs = 60 * 1000;
-  const recent = (whisperRateMap.get(ip) || []).filter((ts) => now - ts < windowMs);
-  if (recent.length >= 8) {
+  const key = String(ip || "local");
+  const recent = (map.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) {
+    map.set(key, recent);
     return false;
   }
   recent.push(now);
-  whisperRateMap.set(ip, recent);
+  map.set(key, recent);
   return true;
 }
+
+setInterval(() => {
+  const now = Date.now();
+  for (const map of rateBuckets.values()) {
+    for (const [ip, list] of map.entries()) {
+      const fresh = list.filter((ts) => now - ts < 60 * 1000);
+      if (fresh.length === 0) map.delete(ip);
+      else map.set(ip, fresh);
+    }
+  }
+}, 5 * 60 * 1000);
 
 // =============================================================================
 // Official Music APIs: YouTube Data API v3, Spotify Web API & Deezer Public API
@@ -407,10 +464,10 @@ function sanitizeSong(raw) {
   if (provider === "spotify" && !SP_ID_RE.test(id)) return null;
   if (provider === "deezer" && !DZ_ID_RE.test(id)) return null;
 
-  const title = String(raw.title || "").trim().slice(0, 120);
+  const title = cleanText(raw.title, 120);
   if (!title) return null;
-  const artist = String(raw.artist || "").trim().slice(0, 100);
-  const lyric = String(raw.lyric || "").trim().slice(0, 180);
+  const artist = cleanText(raw.artist, 100);
+  const lyric = cleanText(raw.lyric, 180);
 
   const artwork = isAllowedHost(raw.artwork, ["ytimg.com", "scdn.co", "spotifycdn.com", "dzcdn.net", "deezer.com"])
     ? String(raw.artwork).slice(0, 400)
@@ -690,54 +747,156 @@ setInterval(() => {
 // HTTP Helpers & Router
 // =============================================================================
 
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+};
+
+const HTML_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://i.ytimg.com https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://*.mzstatic.com",
+  "media-src 'self' https://*.dzcdn.net https://*.deezer.com https://*.mzstatic.com",
+  "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com",
+  "connect-src 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join("; ");
+
+const MAX_SSE_GLOBAL = 200;
+const MAX_SSE_PER_IP = 15;
+const ssePerIp = new Map();
+const ROOT_RESOLVED = path.resolve(ROOT_DIR);
+const ROOT_PREFIX = ROOT_RESOLVED.endsWith(path.sep) ? ROOT_RESOLVED : ROOT_RESOLVED + path.sep;
+const ALLOWED_ROOT_FILES = new Set(["index.html", "mobile.html", "favicon.ico"]);
+
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
   });
   res.end(body);
 }
 
+function sendBodyError(res, err, fallbackMsg) {
+  const status = err && typeof err.status === "number" ? err.status : 400;
+  return sendJson(res, status, { error: (err && err.message) || fallbackMsg });
+}
+
 function readJsonBody(req, maxBytes = 16384) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let settled = false;
     const chunks = [];
     req.on("data", (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error("Payload too large"));
-        req.destroy();
+        settled = true;
+        const err = new Error("Payload too large");
+        err.status = 413;
+        reject(err);
+        req.pause();
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       try {
         const raw = Buffer.concat(chunks).toString("utf8");
-        resolve(raw ? JSON.parse(raw) : {});
+        if (!raw) return resolve({});
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          const err = new Error("Request body must be a JSON object");
+          err.status = 400;
+          return reject(err);
+        }
+        resolve(parsed);
       } catch (_) {
-        reject(new Error("Invalid JSON body"));
+        const err = new Error("Invalid JSON body");
+        err.status = 400;
+        reject(err);
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
 }
 
-async function handleRequest(req, res) {
-  const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-  const pathname = urlObj.pathname;
+function isAllowedStaticPath(relPath) {
+  if (!relPath || relPath.includes("\0") || relPath.includes("\\") || relPath.includes("..")) {
+    return false;
+  }
+  const segments = relPath.split("/");
+  if (segments.some((s) => !s || s === "." || s === ".." || s.startsWith("."))) {
+    return false;
+  }
+  const lower = relPath.toLowerCase();
+  if (segments.length === 1) {
+    return ALLOWED_ROOT_FILES.has(lower);
+  }
+  if (segments.length === 2) {
+    const dir = segments[0].toLowerCase();
+    const file = segments[1].toLowerCase();
+    if (dir === "styles" && file.endsWith(".css")) return true;
+    if (dir === "js" && file.endsWith(".js")) return true;
+  }
+  return false;
+}
 
-  // 1. SSE Real-Time Event Stream
+function normalizeIp(raw) {
+  const ip = String(raw || "local").replace(/^::ffff:/i, "");
+  return ip === "::1" ? "127.0.0.1" : ip;
+}
+
+async function handleRequest(req, res) {
+  let urlObj;
+  try {
+    urlObj = new URL(req.url || "/", "http://localhost");
+  } catch (_) {
+    return sendJson(res, 400, { error: "Malformed request URL." });
+  }
+  const pathname = urlObj.pathname;
+  const clientIp = normalizeIp(req.socket.remoteAddress);
+
+  // 1. SSE Real-Time Event Stream (with per-IP & global connection caps)
   if (req.method === "GET" && pathname === "/api/events") {
+    const ipCount = ssePerIp.get(clientIp) || 0;
+    if (sseClients.size >= MAX_SSE_GLOBAL || ipCount >= MAX_SSE_PER_IP) {
+      return sendJson(res, 429, { error: "Too many live harbor connections from this device." });
+    }
+    req.setTimeout(0);
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive"
     });
-    res.write(`event: connected\ndata: ${JSON.stringify({ count: lanterns.length })}\n\n`);
+    res.write(`event: connected\ndata: ${JSON.stringify({ count: lanterns.filter((l) => !l.released).length })}\n\n`);
     sseClients.add(res);
-    req.on("close", () => sseClients.delete(res));
+    ssePerIp.set(clientIp, ipCount + 1);
+    const cleanup = () => {
+      if (sseClients.delete(res)) {
+        const next = (ssePerIp.get(clientIp) || 1) - 1;
+        if (next <= 0) ssePerIp.delete(clientIp);
+        else ssePerIp.set(clientIp, next);
+      }
+    };
+    req.on("close", cleanup);
+    res.on("close", cleanup);
     return;
   }
 
@@ -776,15 +935,18 @@ async function handleRequest(req, res) {
     return sendJson(res, 200, { lantern: toPublicLantern(target) });
   }
 
-  // 3. POST /api/lanterns (publish a public lantern)
+  // 3. POST /api/lanterns (publish a public lantern — rate-limited & sanitized)
   if (req.method === "POST" && pathname === "/api/lanterns") {
     try {
+      if (!checkRateLimit("lanterns", clientIp, 20)) {
+        return sendJson(res, 429, { error: "Please wait a moment before lighting another lantern." });
+      }
       const body = await readJsonBody(req);
-      const message = String(body.message || "").trim().slice(0, 420);
+      const message = cleanText(body.message, 420);
       if (message.length < 2) {
         return sendJson(res, 400, { error: "Please write a few words before lighting your lantern." });
       }
-      const recipient = String(body.recipient || "").trim().slice(0, 72);
+      const recipient = cleanText(body.recipient, 72);
       const ritual = VALID_RITUALS.has(body.ritual) ? body.ritual : "keep";
       const pigment = VALID_PIGMENTS.has(body.pigment) ? body.pigment : "beeswax";
       const song = sanitizeSong(body.song);
@@ -815,7 +977,7 @@ async function handleRequest(req, res) {
 
       return sendJson(res, 201, { lantern: pub, ownerToken });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not light lantern." });
+      return sendBodyError(res, err, "Could not light lantern.");
     }
   }
 
@@ -823,15 +985,18 @@ async function handleRequest(req, res) {
   const witnessMatch = pathname.match(/^\/api\/lanterns\/([a-zA-Z0-9_-]+)\/witness$/);
   if (req.method === "POST" && witnessMatch) {
     try {
+      if (!checkRateLimit("witness", clientIp, 45)) {
+        return sendJson(res, 429, { error: "Please pause a moment before sending more warm light." });
+      }
       const id = witnessMatch[1];
       const target = lanterns.find((l) => l.id === id && !l.released);
       if (!target) return sendJson(res, 404, { error: "Lantern not found." });
 
-      const body = await readJsonBody(req).catch(() => ({}));
+      const body = await readJsonBody(req);
       const rawClient =
         body && typeof body.clientId === "string" && body.clientId.trim().length >= 4
-          ? body.clientId.trim().slice(0, 80)
-          : req.socket.remoteAddress || "anon";
+          ? cleanText(body.clientId, 80)
+          : clientIp;
       const witnessKey = hashToken(rawClient);
 
       if (!Array.isArray(target.witnessedBy)) target.witnessedBy = [];
@@ -844,14 +1009,16 @@ async function handleRequest(req, res) {
         });
       }
 
-      target.witnessedBy.push(witnessKey);
+      if (target.witnessedBy.length < MAX_WITNESS_KEYS) {
+        target.witnessedBy.push(witnessKey);
+      }
       target.witnessCount = (typeof target.witnessCount === "number" ? target.witnessCount : 0) + 1;
       persistStore();
       // Broadcast count metadata only (never fires a wave animation on other people's screens!)
       broadcastEvent("lantern:witnessCount", { id, witnessCount: target.witnessCount });
       return sendJson(res, 200, { ok: true, alreadyWitnessed: false, witnessCount: target.witnessCount });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not send warm light." });
+      return sendBodyError(res, err, "Could not send warm light.");
     }
   }
 
@@ -866,14 +1033,13 @@ async function handleRequest(req, res) {
         return sendJson(res, 403, { error: "This lantern is resting quietly without whispers." });
       }
 
-      const clientIp = req.socket.remoteAddress || "local";
-      if (!checkWhisperRateLimit(clientIp)) {
+      if (!checkRateLimit("whispers", clientIp, 8)) {
         return sendJson(res, 429, { error: "Please pause a moment before sending another whisper." });
       }
 
       const body = await readJsonBody(req);
-      const text = String(body.text || "").trim().slice(0, 160);
-      const from = String(body.from || "").trim().slice(0, 40);
+      const text = cleanText(body.text, 160);
+      const from = cleanText(body.from, 40);
 
       if (text.length < 2) {
         return sendJson(res, 400, { error: "Write a short quiet whisper before sending." });
@@ -897,7 +1063,7 @@ async function handleRequest(req, res) {
       broadcastEvent("lantern:whispered", { id });
       return sendJson(res, 201, { ok: true });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not send whisper." });
+      return sendBodyError(res, err, "Could not send whisper.");
     }
   }
 
@@ -916,7 +1082,7 @@ async function handleRequest(req, res) {
         whispers: Array.isArray(target.whispers) ? target.whispers : []
       });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not load whispers." });
+      return sendBodyError(res, err, "Could not load whispers.");
     }
   }
 
@@ -938,7 +1104,7 @@ async function handleRequest(req, res) {
       }
       return sendJson(res, 200, { ok: true });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not dismiss whisper." });
+      return sendBodyError(res, err, "Could not dismiss whisper.");
     }
   }
 
@@ -958,12 +1124,15 @@ async function handleRequest(req, res) {
       broadcastEvent("lantern:released", { id });
       return sendJson(res, 200, { ok: true });
     } catch (err) {
-      return sendJson(res, 400, { error: err.message || "Could not release lantern." });
+      return sendBodyError(res, err, "Could not release lantern.");
     }
   }
 
   // 7. GET /api/songs/search?q=...
   if (req.method === "GET" && pathname === "/api/songs/search") {
+    if (!checkRateLimit("songs", clientIp, 45)) {
+      return sendJson(res, 429, { error: "Too many music searches. Please pause briefly." });
+    }
     return handleMusicSearch(urlObj.searchParams.get("q") || "", res);
   }
 
@@ -973,40 +1142,49 @@ async function handleRequest(req, res) {
     return handleDeezerStreamRedirect(dzStreamMatch[1], res);
   }
 
-  // 9. Static File Serving
+  // 9. Static File Serving (strict public asset ALLOWLIST — immune to case/traversal/dotfile bypass!)
   if (req.method !== "GET" && req.method !== "HEAD") {
-    res.writeHead(405);
+    res.writeHead(405, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
     return res.end("Method Not Allowed");
   }
 
-  const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  if (
-    relPath === "server.js" ||
-    relPath === "package.json" ||
-    relPath.startsWith(".env") ||
-    relPath.startsWith("data/") ||
-    relPath.includes("..")
-  ) {
-    res.writeHead(403);
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch (_) {
+    res.writeHead(400, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("Bad Request");
+  }
+
+  const relPath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
+  if (!isAllowedStaticPath(relPath)) {
+    res.writeHead(403, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
     return res.end("Forbidden");
   }
 
   const fullPath = path.resolve(ROOT_DIR, relPath);
-  if (!fullPath.startsWith(path.resolve(ROOT_DIR))) {
-    res.writeHead(403);
+  const fullCheck = process.platform === "win32" ? fullPath.toLowerCase() : fullPath;
+  const rootCheck = process.platform === "win32" ? ROOT_PREFIX.toLowerCase() : ROOT_PREFIX;
+  if (!fullCheck.startsWith(rootCheck)) {
+    res.writeHead(403, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
     return res.end("Forbidden");
   }
 
   fs.readFile(fullPath, (err, content) => {
     if (err) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.writeHead(404, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
       return res.end("Not Found");
     }
     const ext = path.extname(fullPath).toLowerCase();
-    res.writeHead(200, {
+    const headers = {
+      ...SECURITY_HEADERS,
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
       "Cache-Control": "no-store, no-cache, must-revalidate"
-    });
+    };
+    if (ext === ".html") {
+      headers["Content-Security-Policy"] = HTML_CSP;
+    }
+    res.writeHead(200, headers);
     if (req.method === "HEAD") return res.end();
     res.end(content);
   });
@@ -1041,6 +1219,11 @@ const server = http.createServer((req, res) => {
     }
   });
 });
+
+// Guard against Slowloris / hung sockets while keeping SSE streams alive
+server.headersTimeout = 15000;
+server.requestTimeout = 30000;
+server.keepAliveTimeout = 65000;
 
 server.listen(PORT, () => {
   const lanIp = getLocalLanIp();
