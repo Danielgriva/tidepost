@@ -104,12 +104,12 @@ window.Tidepost = window.Tidepost || {};
     ctx.rect(plateX, plateY, plateW, plateH);
     ctx.clip();
 
-    // Sky
+    // Rich Blue-Hour Twilight Sky (indigo -> cobalt -> violet dusk -> coral-apricot afterglow)
     const sky = ctx.createLinearGradient(0, plateY, 0, plateHorizon);
-    sky.addColorStop(0, "#0b1724");
-    sky.addColorStop(0.6, "#172d42");
-    sky.addColorStop(0.9, "#3d4d5c");
-    sky.addColorStop(1, "#856a5e");
+    sky.addColorStop(0, "#0a1730");
+    sky.addColorStop(0.46, "#19355c");
+    sky.addColorStop(0.80, "#53486e");
+    sky.addColorStop(1, "#c87d68");
     ctx.fillStyle = sky;
     ctx.fillRect(plateX, plateY, plateW, plateHorizon - plateY + 2);
 
@@ -230,93 +230,122 @@ window.Tidepost = window.Tidepost || {};
     ctx.closePath();
     ctx.fill();
 
-    // Small Coastal Town Terraced Cottages & Boathouses (pitched roofs, warm scattered lights)
+    // Small Coastal Town Grounded on Layered Hillside Terraces (ZERO floating houses!)
     const villageSpecs = [
-      // Left cove waterfront cottages
-      { nx: 0.014, nw: 0.020, nh: 12, roof: "gable", elev: 1 },
-      { nx: 0.038, nw: 0.018, nh: 14, roof: "gable", elev: 1 },
-      { nx: 0.060, nw: 0.022, nh: 11, roof: "shed", elev: 1 },
-      { nx: 0.086, nw: 0.020, nh: 15, roof: "gable", elev: 2 },
-      { nx: 0.110, nw: 0.019, nh: 13, roof: "hip", elev: 2 },
-      { nx: 0.133, nw: 0.023, nh: 16, roof: "gable", elev: 1 },
-      { nx: 0.160, nw: 0.018, nh: 12, roof: "gable", elev: 1 },
-      { nx: 0.183, nw: 0.021, nh: 14, roof: "hip", elev: 1 },
-      { nx: 0.209, nw: 0.019, nh: 11, roof: "shed", elev: 1 },
-      { nx: 0.233, nw: 0.018, nh: 12, roof: "gable", elev: 1 },
-      { nx: 0.256, nw: 0.017, nh: 10, roof: "hip", elev: 1 },
-      // Mid-hillside cottages climbing gently up the coastal slope
-      { nx: 0.028, nw: 0.017, nh: 12, roof: "gable", elev: 17 },
-      { nx: 0.056, nw: 0.019, nh: 13, roof: "hip", elev: 22 },
-      { nx: 0.084, nw: 0.018, nh: 14, roof: "gable", elev: 25 },
-      { nx: 0.110, nw: 0.017, nh: 15, roof: "chapel", elev: 26 },
-      { nx: 0.136, nw: 0.018, nh: 12, roof: "gable", elev: 22 },
-      { nx: 0.165, nw: 0.017, nh: 11, roof: "hip", elev: 17 },
-      { nx: 0.196, nw: 0.016, nh: 10, roof: "gable", elev: 12 },
-      { nx: 0.072, nw: 0.015, nh: 10, roof: "gable", elev: 38 },
-      { nx: 0.122, nw: 0.015, nh: 10, roof: "hip", elev: 34 },
-      // Quiet right-bay fishing hamlet past the lighthouse
-      { nx: 0.836, nw: 0.018, nh: 10, roof: "gable", elev: 1 },
-      { nx: 0.858, nw: 0.020, nh: 12, roof: "gable", elev: 2 },
-      { nx: 0.882, nw: 0.019, nh: 11, roof: "hip", elev: 2 },
-      { nx: 0.905, nw: 0.021, nh: 13, roof: "gable", elev: 3 },
-      { nx: 0.930, nw: 0.019, nh: 11, roof: "shed", elev: 1 },
-      { nx: 0.954, nw: 0.018, nh: 11, roof: "gable", elev: 2 },
-      { nx: 0.892, nw: 0.016, nh: 10, roof: "gable", elev: 16 },
-      { nx: 0.938, nw: 0.016, nh: 10, roof: "hip", elev: 15 }
+      // Tier 2 (Upper slope)
+      { tier: 2, nx: 0.036, nw: 0.016, nh: 10, roof: "gable", elev: 28, tone: 0 },
+      { tier: 2, nx: 0.072, nw: 0.017, nh: 11, roof: "hip", elev: 30, tone: 1 },
+      { tier: 2, nx: 0.112, nw: 0.016, nh: 10, roof: "gable", elev: 27, tone: 2 },
+      // Tier 1 (Mid hillside lane)
+      { tier: 1, nx: 0.018, nw: 0.018, nh: 12, roof: "gable", elev: 14, tone: 2 },
+      { tier: 1, nx: 0.048, nw: 0.019, nh: 13, roof: "hip", elev: 17, tone: 0 },
+      { tier: 1, nx: 0.076, nw: 0.020, nh: 14, roof: "gable", elev: 19, tone: 1 },
+      { tier: 1, nx: 0.105, nw: 0.018, nh: 15, roof: "chapel", elev: 20, tone: 3 },
+      { tier: 1, nx: 0.132, nw: 0.019, nh: 13, roof: "gable", elev: 17, tone: 0 },
+      { tier: 1, nx: 0.160, nw: 0.018, nh: 11, roof: "hip", elev: 13, tone: 2 },
+      { tier: 1, nx: 0.192, nw: 0.016, nh: 10, roof: "gable", elev: 9, tone: 1 },
+      { tier: 1, nx: 0.888, nw: 0.016, nh: 10, roof: "gable", elev: 12, tone: 1 },
+      { tier: 1, nx: 0.928, nw: 0.016, nh: 10, roof: "hip", elev: 12, tone: 0 },
+      // Tier 0 (Waterfront cottages solidly on stone seawall)
+      { tier: 0, nx: 0.012, nw: 0.020, nh: 12, roof: "gable", elev: 1, tone: 1 },
+      { tier: 0, nx: 0.036, nw: 0.018, nh: 14, roof: "gable", elev: 1, tone: 0 },
+      { tier: 0, nx: 0.058, nw: 0.022, nh: 11, roof: "shed", elev: 1, tone: 2 },
+      { tier: 0, nx: 0.084, nw: 0.020, nh: 15, roof: "gable", elev: 1, tone: 3 },
+      { tier: 0, nx: 0.108, nw: 0.019, nh: 13, roof: "hip", elev: 1, tone: 0 },
+      { tier: 0, nx: 0.131, nw: 0.023, nh: 16, roof: "gable", elev: 1, tone: 1 },
+      { tier: 0, nx: 0.158, nw: 0.018, nh: 12, roof: "gable", elev: 1, tone: 2 },
+      { tier: 0, nx: 0.181, nw: 0.021, nh: 14, roof: "hip", elev: 1, tone: 0 },
+      { tier: 0, nx: 0.207, nw: 0.019, nh: 11, roof: "shed", elev: 1, tone: 1 },
+      { tier: 0, nx: 0.231, nw: 0.018, nh: 12, roof: "gable", elev: 1, tone: 3 },
+      { tier: 0, nx: 0.255, nw: 0.017, nh: 10, roof: "hip", elev: 1, tone: 2 },
+      { tier: 0, nx: 0.836, nw: 0.018, nh: 10, roof: "gable", elev: 1, tone: 0 },
+      { tier: 0, nx: 0.858, nw: 0.020, nh: 12, roof: "gable", elev: 1, tone: 2 },
+      { tier: 0, nx: 0.882, nw: 0.019, nh: 11, roof: "hip", elev: 1, tone: 1 },
+      { tier: 0, nx: 0.905, nw: 0.021, nh: 13, roof: "gable", elev: 1, tone: 3 },
+      { tier: 0, nx: 0.930, nw: 0.019, nh: 11, roof: "shed", elev: 1, tone: 0 },
+      { tier: 0, nx: 0.954, nw: 0.018, nh: 11, roof: "gable", elev: 1, tone: 1 }
     ];
 
+    const cardWalls = ["#252e44", "#322e3e", "#223447", "#363642"];
+    const cardRoofs = ["#151422", "#1e1620", "#0f1927"];
     const winTones = ["255, 214, 142", "255, 232, 178", "245, 186, 114", "255, 242, 214"];
-    for (const hSpec of villageSpecs) {
+
+    const drawCardHouse = (hSpec) => {
       const bx = plateX + hSpec.nx * plateW;
       const bw = hSpec.nw * plateW;
       const bh = hSpec.nh;
-      const baseY = plateHorizon - hSpec.elev + 1;
-      const wallTop = baseY - bh;
-      const roofH = hSpec.roof === "chapel" ? bh * 0.85 : hSpec.roof === "shed" ? bh * 0.32 : bh * 0.48;
+      const terraceY = plateHorizon - hSpec.elev;
+      const wallTop = terraceY - bh;
+      const footY = Math.min(plateHorizon + 2, terraceY + bh * 1.4 + 8);
+      const roofH = hSpec.roof === "chapel" ? bh * 0.82 : hSpec.roof === "shed" ? bh * 0.3 : bh * 0.46;
 
-      ctx.fillStyle = "#0b1622";
+      ctx.fillStyle = cardWalls[hSpec.tone % cardWalls.length];
+      ctx.fillRect(bx, wallTop, bw, footY - wallTop);
+      ctx.fillStyle = "rgba(6, 12, 20, 0.24)";
+      ctx.fillRect(bx + bw * 0.68, wallTop, bw * 0.32, footY - wallTop);
+
+      ctx.fillStyle = cardRoofs[hSpec.tone % cardRoofs.length];
       ctx.beginPath();
       if (hSpec.roof === "gable") {
-        ctx.moveTo(bx, baseY);
-        ctx.lineTo(bx, wallTop);
+        ctx.moveTo(bx - 1, wallTop + 1);
         ctx.lineTo(bx + bw * 0.5, wallTop - roofH);
-        ctx.lineTo(bx + bw, wallTop);
-        ctx.lineTo(bx + bw, baseY);
+        ctx.lineTo(bx + bw + 1, wallTop + 1);
       } else if (hSpec.roof === "hip") {
-        ctx.moveTo(bx, baseY);
-        ctx.lineTo(bx, wallTop);
+        ctx.moveTo(bx - 1, wallTop + 1);
         ctx.lineTo(bx + bw * 0.22, wallTop - roofH);
         ctx.lineTo(bx + bw * 0.78, wallTop - roofH);
-        ctx.lineTo(bx + bw, wallTop);
-        ctx.lineTo(bx + bw, baseY);
+        ctx.lineTo(bx + bw + 1, wallTop + 1);
       } else if (hSpec.roof === "chapel") {
-        ctx.moveTo(bx, baseY);
-        ctx.lineTo(bx, wallTop);
+        ctx.moveTo(bx - 1, wallTop + 1);
         ctx.lineTo(bx + bw * 0.36, wallTop - roofH * 0.45);
         ctx.lineTo(bx + bw * 0.5, wallTop - roofH * 1.45);
         ctx.lineTo(bx + bw * 0.64, wallTop - roofH * 0.45);
-        ctx.lineTo(bx + bw, wallTop);
-        ctx.lineTo(bx + bw, baseY);
+        ctx.lineTo(bx + bw + 1, wallTop + 1);
       } else {
-        ctx.moveTo(bx, baseY);
-        ctx.lineTo(bx, wallTop - roofH);
-        ctx.lineTo(bx + bw, wallTop);
-        ctx.lineTo(bx + bw, baseY);
+        ctx.moveTo(bx - 1, wallTop - roofH);
+        ctx.lineTo(bx + bw + 1, wallTop + 1);
+        ctx.lineTo(bx - 1, wallTop + 1);
       }
       ctx.closePath();
       ctx.fill();
 
-      // 1-2 tiny cozy warm cottage windows per house
       const wins = rand() < 0.35 ? 1 : 2;
       for (let k = 0; k < wins; k++) {
         if (rand() < 0.14) continue;
         const wx = bx + bw * (wins === 1 ? 0.5 : k === 0 ? 0.32 : 0.68);
         const wy = wallTop + bh * (0.36 + rand() * 0.34);
         const tone = winTones[Math.floor(rand() * winTones.length)];
-        ctx.fillStyle = `rgba(${tone}, ${(0.62 + rand() * 0.34).toFixed(2)})`;
+        ctx.fillStyle = `rgba(${tone}, ${(0.65 + rand() * 0.32).toFixed(2)})`;
         ctx.fillRect(wx - 1.1, wy - 1.1, 2.2, 2.2);
       }
-    }
+    };
+
+    // Tier 2 -> Solid Mid Slope -> Tier 1 -> Solid Lower Slope -> Tier 0
+    for (const h of villageSpecs) if (h.tier === 2) drawCardHouse(h);
+    ctx.fillStyle = "#122136";
+    ctx.beginPath();
+    ctx.moveTo(plateX, plateHorizon + 1);
+    ctx.lineTo(plateX, plateHorizon - 24);
+    ctx.bezierCurveTo(plateX + plateW * 0.09, plateHorizon - 31, plateX + plateW * 0.19, plateHorizon - 20, plateX + plateW * 0.31, plateHorizon + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const h of villageSpecs) if (h.tier === 1) drawCardHouse(h);
+    ctx.fillStyle = "#0e1a2c";
+    ctx.beginPath();
+    ctx.moveTo(plateX, plateHorizon + 1);
+    ctx.lineTo(plateX, plateHorizon - 14);
+    ctx.bezierCurveTo(plateX + plateW * 0.10, plateHorizon - 19, plateX + plateW * 0.21, plateHorizon - 10, plateX + plateW * 0.32, plateHorizon + 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(plateX + plateW * 0.82, plateHorizon + 1);
+    ctx.bezierCurveTo(plateX + plateW * 0.90, plateHorizon - 13, plateX + plateW * 0.96, plateHorizon - 13, plateX + plateW, plateHorizon - 10);
+    ctx.lineTo(plateX + plateW, plateHorizon + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const h of villageSpecs) if (h.tier === 0) drawCardHouse(h);
 
     // Stone seawall, wooden breakwater jetty & tiny moored fishing boats
     ctx.fillStyle = "#09131d";
@@ -471,10 +500,14 @@ window.Tidepost = window.Tidepost || {};
     // Stream of Tiny Distant Fading Lanterns stretching toward the horizon
     const waterH = plateY + plateH - plateHorizon;
     const distantTones = [
-      { paper: "#f5cd82", glow: "242, 176, 78" },
-      { paper: "#ec9575", glow: "234, 126, 82" },
-      { paper: "#efe8d8", glow: "235, 222, 192" },
-      { paper: "#b5d6c2", glow: "152, 210, 178" }
+      { paper: "#ffd26e", glow: "255, 184, 68" },
+      { paper: "#ff8666", glow: "252, 114, 74" },
+      { paper: "#ffa3ba", glow: "255, 136, 170" },
+      { paper: "#ffa556", glow: "255, 148, 58" },
+      { paper: "#8ce8c6", glow: "102, 224, 184" },
+      { paper: "#8ac8ff", glow: "110, 184, 255" },
+      { paper: "#e39cd2", glow: "224, 134, 202" },
+      { paper: "#f7ecd6", glow: "244, 226, 186" }
     ];
     for (let i = 0; i < 64; i++) {
       const dist = 0.08 + (i / 64) * 0.88; // 0 = closer, 1 = vanishing horizon

@@ -288,15 +288,27 @@ window.Tidepost = window.Tidepost || {};
       ]);
 
       this.cloudSprite = this._makeRadialSprite(96, [
-        [0, "rgba(195, 206, 218, 0.72)"],
-        [0.55, "rgba(175, 188, 204, 0.22)"],
-        [1, "rgba(175, 188, 204, 0)"]
+        [0, "rgba(232, 168, 162, 0.72)"],
+        [0.48, "rgba(164, 134, 172, 0.28)"],
+        [1, "rgba(130, 118, 160, 0)"]
+      ]);
+
+      this.portLampSprite = this._makeRadialSprite(32, [
+        [0, "rgba(255, 112, 96, 0.95)"],
+        [0.45, "rgba(236, 74, 62, 0.34)"],
+        [1, "rgba(236, 74, 62, 0)"]
+      ]);
+
+      this.starboardLampSprite = this._makeRadialSprite(32, [
+        [0, "rgba(128, 244, 196, 0.95)"],
+        [0.45, "rgba(62, 206, 152, 0.34)"],
+        [1, "rgba(62, 206, 152, 0)"]
       ]);
 
       this.moonHaloSprite = this._makeRadialSprite(128, [
-        [0, "rgba(245, 235, 212, 0.92)"],
-        [0.35, "rgba(245, 235, 212, 0.24)"],
-        [1, "rgba(245, 235, 212, 0)"]
+        [0, "rgba(255, 240, 206, 0.94)"],
+        [0.36, "rgba(232, 212, 196, 0.26)"],
+        [1, "rgba(220, 196, 188, 0)"]
       ]);
     }
 
@@ -380,45 +392,48 @@ window.Tidepost = window.Tidepost || {};
         return 0;
       };
 
-      // Small coastal town cottages nestled along terraced seaside hills (NO skyscrapers!)
+      // Small coastal town cottages nestled into 3 SOLID terraced seaside slopes (ZERO floating houses!)
+      // Each house sits on its hillside tier with continuous terraced ground & trees anchoring it below.
       const villageSpecs = [
-        // Left cove waterfront boathouses & quay cottages (tier 0: right along stone seawall)
-        { nx: 0.014, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.002, chimney: true },
-        { nx: 0.035, nw: 0.016, nh: 0.015, roof: "gable", elev: 0.002, chimney: false },
-        { nx: 0.055, nw: 0.021, nh: 0.012, roof: "shed", elev: 0.001, chimney: false },
-        { nx: 0.080, nw: 0.019, nh: 0.016, roof: "gable", elev: 0.003, chimney: true },
-        { nx: 0.103, nw: 0.017, nh: 0.014, roof: "hip", elev: 0.002, chimney: false },
-        { nx: 0.124, nw: 0.022, nh: 0.017, roof: "gable", elev: 0.002, chimney: true },
-        { nx: 0.150, nw: 0.016, nh: 0.013, roof: "gable", elev: 0.002, chimney: false },
-        { nx: 0.171, nw: 0.020, nh: 0.015, roof: "hip", elev: 0.002, chimney: false },
-        { nx: 0.196, nw: 0.018, nh: 0.012, roof: "shed", elev: 0.001, chimney: false },
-        { nx: 0.219, nw: 0.016, nh: 0.014, roof: "gable", elev: 0.002, chimney: true },
-        { nx: 0.241, nw: 0.017, nh: 0.011, roof: "gable", elev: 0.001, chimney: false },
-        { nx: 0.264, nw: 0.015, nh: 0.010, roof: "hip", elev: 0.001, chimney: false },
-        { nx: 0.286, nw: 0.014, nh: 0.009, roof: "gable", elev: 0.001, chimney: false },
-        // Left cove mid-hillside cottages climbing gently up the coastal slope (tier 1)
-        { nx: 0.024, nw: 0.016, nh: 0.013, roof: "gable", elev: 0.022, chimney: true },
-        { nx: 0.048, nw: 0.017, nh: 0.014, roof: "hip", elev: 0.028, chimney: false },
-        { nx: 0.072, nw: 0.018, nh: 0.015, roof: "gable", elev: 0.032, chimney: true },
-        { nx: 0.097, nw: 0.016, nh: 0.016, roof: "chapel", elev: 0.034, chimney: false },
-        { nx: 0.123, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.029, chimney: false },
-        { nx: 0.149, nw: 0.016, nh: 0.012, roof: "hip", elev: 0.024, chimney: true },
-        { nx: 0.178, nw: 0.015, nh: 0.012, roof: "gable", elev: 0.019, chimney: false },
-        { nx: 0.207, nw: 0.014, nh: 0.011, roof: "gable", elev: 0.014, chimney: false },
-        // Quiet upper-hillside scattered cottages (tier 2)
-        { nx: 0.038, nw: 0.013, nh: 0.010, roof: "gable", elev: 0.048, chimney: false },
-        { nx: 0.086, nw: 0.014, nh: 0.011, roof: "gable", elev: 0.052, chimney: true },
-        { nx: 0.136, nw: 0.013, nh: 0.010, roof: "hip", elev: 0.044, chimney: false },
-        // Far right seaside fishing hamlet tucked beneath headland past the lighthouse
-        { nx: 0.834, nw: 0.015, nh: 0.010, roof: "gable", elev: 0.002, chimney: false },
-        { nx: 0.854, nw: 0.017, nh: 0.012, roof: "gable", elev: 0.003, chimney: true },
-        { nx: 0.877, nw: 0.016, nh: 0.011, roof: "hip", elev: 0.002, chimney: false },
-        { nx: 0.899, nw: 0.018, nh: 0.013, roof: "gable", elev: 0.004, chimney: true },
-        { nx: 0.923, nw: 0.017, nh: 0.011, roof: "shed", elev: 0.002, chimney: false },
-        { nx: 0.946, nw: 0.016, nh: 0.012, roof: "gable", elev: 0.003, chimney: false },
-        { nx: 0.968, nw: 0.015, nh: 0.010, roof: "gable", elev: 0.002, chimney: false },
-        { nx: 0.888, nw: 0.014, nh: 0.010, roof: "gable", elev: 0.022, chimney: false },
-        { nx: 0.935, nw: 0.014, nh: 0.010, roof: "hip", elev: 0.020, chimney: true }
+        // --- LEFT COVE: TIER 2 (Upper hillside ridge cottages) ---
+        { side: "left", tier: 2, nx: 0.036, nw: 0.015, nh: 0.011, roof: "gable", elev: 0.038, chimney: true, tone: 0 },
+        { side: "left", tier: 2, nx: 0.072, nw: 0.016, nh: 0.012, roof: "hip", elev: 0.041, chimney: false, tone: 1 },
+        { side: "left", tier: 2, nx: 0.112, nw: 0.015, nh: 0.011, roof: "gable", elev: 0.037, chimney: true, tone: 2 },
+        { side: "left", tier: 2, nx: 0.150, nw: 0.014, nh: 0.010, roof: "gable", elev: 0.030, chimney: false, tone: 0 },
+        // --- LEFT COVE: TIER 1 (Mid hillside lane cottages & modest harbor chapel) ---
+        { side: "left", tier: 1, nx: 0.016, nw: 0.017, nh: 0.013, roof: "gable", elev: 0.019, chimney: false, tone: 2 },
+        { side: "left", tier: 1, nx: 0.044, nw: 0.018, nh: 0.014, roof: "hip", elev: 0.022, chimney: true, tone: 0 },
+        { side: "left", tier: 1, nx: 0.070, nw: 0.019, nh: 0.015, roof: "gable", elev: 0.024, chimney: true, tone: 1 },
+        { side: "left", tier: 1, nx: 0.098, nw: 0.017, nh: 0.016, roof: "chapel", elev: 0.025, chimney: false, tone: 3 },
+        { side: "left", tier: 1, nx: 0.125, nw: 0.019, nh: 0.014, roof: "gable", elev: 0.022, chimney: false, tone: 0 },
+        { side: "left", tier: 1, nx: 0.153, nw: 0.017, nh: 0.013, roof: "hip", elev: 0.018, chimney: true, tone: 2 },
+        { side: "left", tier: 1, nx: 0.181, nw: 0.016, nh: 0.012, roof: "gable", elev: 0.014, chimney: false, tone: 1 },
+        { side: "left", tier: 1, nx: 0.210, nw: 0.015, nh: 0.011, roof: "gable", elev: 0.010, chimney: false, tone: 0 },
+        // --- LEFT COVE: TIER 0 (Waterfront boathouses & quay cottages solidly on stone seawall) ---
+        { side: "left", tier: 0, nx: 0.010, nw: 0.019, nh: 0.013, roof: "gable", elev: 0.002, chimney: true, tone: 1 },
+        { side: "left", tier: 0, nx: 0.032, nw: 0.018, nh: 0.015, roof: "gable", elev: 0.002, chimney: false, tone: 0 },
+        { side: "left", tier: 0, nx: 0.054, nw: 0.022, nh: 0.012, roof: "shed", elev: 0.002, chimney: false, tone: 2 },
+        { side: "left", tier: 0, nx: 0.080, nw: 0.020, nh: 0.016, roof: "gable", elev: 0.002, chimney: true, tone: 3 },
+        { side: "left", tier: 0, nx: 0.104, nw: 0.018, nh: 0.014, roof: "hip", elev: 0.002, chimney: false, tone: 0 },
+        { side: "left", tier: 0, nx: 0.126, nw: 0.022, nh: 0.017, roof: "gable", elev: 0.002, chimney: true, tone: 1 },
+        { side: "left", tier: 0, nx: 0.152, nw: 0.017, nh: 0.013, roof: "gable", elev: 0.002, chimney: false, tone: 2 },
+        { side: "left", tier: 0, nx: 0.173, nw: 0.021, nh: 0.015, roof: "hip", elev: 0.002, chimney: false, tone: 0 },
+        { side: "left", tier: 0, nx: 0.198, nw: 0.019, nh: 0.012, roof: "shed", elev: 0.002, chimney: false, tone: 1 },
+        { side: "left", tier: 0, nx: 0.221, nw: 0.017, nh: 0.014, roof: "gable", elev: 0.002, chimney: true, tone: 3 },
+        { side: "left", tier: 0, nx: 0.243, nw: 0.018, nh: 0.011, roof: "gable", elev: 0.002, chimney: false, tone: 0 },
+        { side: "left", tier: 0, nx: 0.266, nw: 0.016, nh: 0.010, roof: "hip", elev: 0.002, chimney: false, tone: 2 },
+        { side: "left", tier: 0, nx: 0.287, nw: 0.015, nh: 0.009, roof: "gable", elev: 0.002, chimney: false, tone: 1 },
+        // --- RIGHT COVE HAMLET: TIER 1 & TIER 0 ---
+        { side: "right", tier: 1, nx: 0.884, nw: 0.015, nh: 0.011, roof: "gable", elev: 0.015, chimney: false, tone: 1 },
+        { side: "right", tier: 1, nx: 0.916, nw: 0.016, nh: 0.011, roof: "hip", elev: 0.017, chimney: true, tone: 0 },
+        { side: "right", tier: 1, nx: 0.950, nw: 0.015, nh: 0.010, roof: "gable", elev: 0.014, chimney: false, tone: 2 },
+        { side: "right", tier: 0, nx: 0.834, nw: 0.016, nh: 0.010, roof: "gable", elev: 0.002, chimney: false, tone: 0 },
+        { side: "right", tier: 0, nx: 0.855, nw: 0.018, nh: 0.012, roof: "gable", elev: 0.002, chimney: true, tone: 2 },
+        { side: "right", tier: 0, nx: 0.878, nw: 0.017, nh: 0.011, roof: "hip", elev: 0.002, chimney: false, tone: 1 },
+        { side: "right", tier: 0, nx: 0.900, nw: 0.019, nh: 0.013, roof: "gable", elev: 0.002, chimney: true, tone: 3 },
+        { side: "right", tier: 0, nx: 0.924, nw: 0.018, nh: 0.011, roof: "shed", elev: 0.002, chimney: false, tone: 0 },
+        { side: "right", tier: 0, nx: 0.947, nw: 0.017, nh: 0.012, roof: "gable", elev: 0.002, chimney: false, tone: 1 },
+        { side: "right", tier: 0, nx: 0.969, nw: 0.016, nh: 0.010, roof: "gable", elev: 0.002, chimney: false, tone: 2 }
       ];
 
       const cottageLightTones = [
@@ -463,19 +478,20 @@ window.Tidepost = window.Tidepost || {};
         }
       });
 
-      // Sparse organic hillside lane lamps & distant porch lights winding up the slope
+      // Sparse organic hillside lane lamps sitting directly along the two terraced slopes
       const hillLaneLamps = [
-        { nx: 0.032, elev: 0.017 },
-        { nx: 0.068, elev: 0.025 },
-        { nx: 0.112, elev: 0.028 },
-        { nx: 0.160, elev: 0.021 },
-        { nx: 0.195, elev: 0.014 },
-        { nx: 0.056, elev: 0.044 },
-        { nx: 0.108, elev: 0.048 },
-        { nx: 0.148, elev: 0.039 },
-        { nx: 0.870, elev: 0.016 },
-        { nx: 0.916, elev: 0.018 },
-        { nx: 0.955, elev: 0.014 }
+        { nx: 0.031, elev: 0.020 },
+        { nx: 0.064, elev: 0.024 },
+        { nx: 0.115, elev: 0.024 },
+        { nx: 0.145, elev: 0.020 },
+        { nx: 0.175, elev: 0.015 },
+        { nx: 0.202, elev: 0.011 },
+        { nx: 0.058, elev: 0.039 },
+        { nx: 0.095, elev: 0.040 },
+        { nx: 0.135, elev: 0.033 },
+        { nx: 0.875, elev: 0.015 },
+        { nx: 0.908, elev: 0.017 },
+        { nx: 0.942, elev: 0.015 }
       ];
       for (const lp of hillLaneLamps) {
         this.townLights.push({
@@ -551,10 +567,10 @@ window.Tidepost = window.Tidepost || {};
         driftY: (Math.random() - 0.5) * 0.008
       }));
 
-      // Infinite stream of ~110 tiny distant background lanterns drifting and fading toward the horizon
-      const distantPigmentWeights = [0, 0, 0, 1, 1, 4, 4, 2, 3]; // Mostly warm beeswax/persimmon/seasalt
+      // Infinite stream of ~110 tiny distant background lanterns spanning all 8 luminous pigments
+      const distantPigmentWeights = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 3, 4, 5, 6];
       this.distantLanterns = Array.from({ length: 112 }, (_, i) => {
-        const pigment = PIGMENTS[distantPigmentWeights[i % distantPigmentWeights.length]];
+        const pigment = PIGMENTS[distantPigmentWeights[i % distantPigmentWeights.length] % PIGMENTS.length];
         // Distribute across depth [0..1] evenly with slight organic jitter
         const dist = (i / 112 + rand() * (1 / 112)) % 1;
         return {
@@ -1225,14 +1241,29 @@ window.Tidepost = window.Tidepost || {};
       const b = this._backdropCanvas.getContext("2d", { alpha: false });
       b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-      // 1. Multi-stop realistic twilight sky gradient
+      // 1. Multi-stop realistic twilight sky gradient with rich dusk horizon band
       const skyGrad = b.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, rgbStr(a.skyTop));
-      skyGrad.addColorStop(0.52, rgbStr(a.skyMid));
-      skyGrad.addColorStop(0.84, rgbStr(a.skyHorizon));
+      skyGrad.addColorStop(0.46, rgbStr(a.skyMid));
+      skyGrad.addColorStop(0.80, rgbStr(a.skyHorizon));
       skyGrad.addColorStop(1, rgbStr(a.skyGlow));
       b.fillStyle = skyGrad;
       b.fillRect(0, 0, w, horizonY + 2);
+
+      // Luminous warm coral-amber dusk afterglow across the open central bay horizon
+      const horizonAfterglow = b.createRadialGradient(
+        w * 0.54,
+        horizonY + 4,
+        12,
+        w * 0.54,
+        horizonY + 4,
+        w * 0.44
+      );
+      horizonAfterglow.addColorStop(0, rgbStr(a.skyGlow, 0.34));
+      horizonAfterglow.addColorStop(0.48, rgbStr(a.skyHorizon, 0.14));
+      horizonAfterglow.addColorStop(1, rgbStr(a.skyHorizon, 0));
+      b.fillStyle = horizonAfterglow;
+      b.fillRect(0, horizonY - h * 0.28, w, h * 0.29);
 
       // Soft warm coastal atmospheric haze hugging the small-town hills
       if (a.villageGlow > 0.08) {
@@ -1242,13 +1273,13 @@ window.Tidepost = window.Tidepost || {};
           6,
           w * 0.14,
           horizonY - h * 0.015,
-          w * 0.24
+          w * 0.25
         );
-        leftHaze.addColorStop(0, `rgba(240, 178, 108, ${(a.villageGlow * 0.14).toFixed(3)})`);
-        leftHaze.addColorStop(0.5, `rgba(210, 142, 94, ${(a.villageGlow * 0.05).toFixed(3)})`);
-        leftHaze.addColorStop(1, "rgba(210, 142, 94, 0)");
+        leftHaze.addColorStop(0, `rgba(255, 178, 98, ${(a.villageGlow * 0.22).toFixed(3)})`);
+        leftHaze.addColorStop(0.5, `rgba(232, 134, 96, ${(a.villageGlow * 0.08).toFixed(3)})`);
+        leftHaze.addColorStop(1, "rgba(232, 134, 96, 0)");
         b.fillStyle = leftHaze;
-        b.fillRect(0, horizonY - h * 0.24, w * 0.44, h * 0.25);
+        b.fillRect(0, horizonY - h * 0.25, w * 0.45, h * 0.26);
 
         const rightHaze = b.createRadialGradient(
           w * 0.91,
@@ -1256,12 +1287,12 @@ window.Tidepost = window.Tidepost || {};
           4,
           w * 0.91,
           horizonY - h * 0.01,
-          w * 0.14
+          w * 0.15
         );
-        rightHaze.addColorStop(0, `rgba(238, 174, 106, ${(a.villageGlow * 0.1).toFixed(3)})`);
-        rightHaze.addColorStop(1, "rgba(238, 174, 106, 0)");
+        rightHaze.addColorStop(0, `rgba(252, 176, 102, ${(a.villageGlow * 0.16).toFixed(3)})`);
+        rightHaze.addColorStop(1, "rgba(252, 176, 102, 0)");
         b.fillStyle = rightHaze;
-        b.fillRect(w * 0.75, horizonY - h * 0.16, w * 0.25, h * 0.17);
+        b.fillRect(w * 0.74, horizonY - h * 0.17, w * 0.26, h * 0.18);
       }
 
       // 2. Far atmospheric misty coastal mountain ridge (aerial perspective)
@@ -1308,54 +1339,166 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // 4. Small Coastal Town Terraced Cottages & Boathouses (aspect-balanced so mobile & PC look natural!)
+      // 4. Small Coastal Town Grounded Back-to-Front on Solid Layered Hillside Terraces (ZERO floating houses!)
       const townHScale = Math.min(h, w * 0.92);
-      const houseBase = lerpRgb(a.hillNear, a.hillFar, 0.55);
-      for (const hSpec of this.villageHouses) {
+      const wallPalette = [
+        lerpRgb(a.hillFar, [64, 58, 72], 0.36), // weathered twilight stone
+        lerpRgb(a.hillFar, [84, 68, 66], 0.32), // warm dusk terracotta plaster
+        lerpRgb(a.hillFar, [58, 72, 86], 0.32), // coastal slate plaster
+        lerpRgb(a.hillFar, [92, 82, 76], 0.30)  // soft ochre stucco
+      ];
+      const roofPalette = [
+        lerpRgb(a.hillNear, [34, 24, 34], 0.42), // dark twilight plum-slate roof
+        lerpRgb(a.hillNear, [46, 26, 26], 0.38), // muted dusk terracotta tile
+        lerpRgb(a.hillNear, [16, 26, 38], 0.48)  // deep coastal charcoal roof
+      ];
+
+      const drawTerracedCottage = (hSpec) => {
         const bx = hSpec.nx * w;
         const bw = Math.max(5.5, hSpec.nw * w);
         const bh = Math.max(4.5, hSpec.nh * townHScale);
-        const baseY = horizonY - hSpec.elev * townHScale + 1;
-        const wallTop = baseY - bh;
-        const roofH = hSpec.roof === "chapel" ? bh * 0.82 : hSpec.roof === "shed" ? bh * 0.3 : bh * 0.46;
+        const terraceY = horizonY - hSpec.elev * townHScale;
+        const wallTop = terraceY - bh;
+        // Extend wall foundation deep down past terraceY so it ALWAYS merges seamlessly into solid ground!
+        const footY = Math.min(horizonY + 2, terraceY + bh * 1.45 + 6);
+        const roofH = hSpec.roof === "chapel" ? bh * 0.8 : hSpec.roof === "shed" ? bh * 0.3 : bh * 0.46;
 
-        b.fillStyle = rgbStr(lerpRgb(houseBase, a.hillNear, 0.35 + hSpec.shade));
+        // Subtle side-shaded cottage wall
+        const wallColor = wallPalette[hSpec.tone % wallPalette.length];
+        b.fillStyle = rgbStr(wallColor);
+        b.fillRect(bx, wallTop, bw, footY - wallTop);
+        // Subtle darker right side shadow for 3D depth
+        b.fillStyle = "rgba(6, 12, 20, 0.24)";
+        b.fillRect(bx + bw * 0.68, wallTop, bw * 0.32, footY - wallTop);
+
+        // Distinct sloped/gabled roof overhanging slightly
+        const roofColor = roofPalette[(hSpec.tone + (hSpec.chimney ? 1 : 0)) % roofPalette.length];
+        b.fillStyle = rgbStr(roofColor);
         b.beginPath();
         if (hSpec.roof === "gable") {
-          b.moveTo(bx, baseY);
-          b.lineTo(bx, wallTop);
+          b.moveTo(bx - 0.9, wallTop + 0.8);
           b.lineTo(bx + bw * 0.5, wallTop - roofH);
-          b.lineTo(bx + bw, wallTop);
-          b.lineTo(bx + bw, baseY);
+          b.lineTo(bx + bw + 0.9, wallTop + 0.8);
         } else if (hSpec.roof === "hip") {
-          b.moveTo(bx, baseY);
-          b.lineTo(bx, wallTop);
-          b.lineTo(bx + bw * 0.22, wallTop - roofH);
-          b.lineTo(bx + bw * 0.78, wallTop - roofH);
-          b.lineTo(bx + bw, wallTop);
-          b.lineTo(bx + bw, baseY);
+          b.moveTo(bx - 0.9, wallTop + 0.8);
+          b.lineTo(bx + bw * 0.2, wallTop - roofH);
+          b.lineTo(bx + bw * 0.8, wallTop - roofH);
+          b.lineTo(bx + bw + 0.9, wallTop + 0.8);
         } else if (hSpec.roof === "chapel") {
-          b.moveTo(bx, baseY);
-          b.lineTo(bx, wallTop);
-          b.lineTo(bx + bw * 0.36, wallTop - roofH * 0.45);
-          b.lineTo(bx + bw * 0.5, wallTop - roofH * 1.4);
-          b.lineTo(bx + bw * 0.64, wallTop - roofH * 0.45);
-          b.lineTo(bx + bw, wallTop);
-          b.lineTo(bx + bw, baseY);
+          b.moveTo(bx - 0.8, wallTop + 0.8);
+          b.lineTo(bx + bw * 0.35, wallTop - roofH * 0.48);
+          b.lineTo(bx + bw * 0.5, wallTop - roofH * 1.45);
+          b.lineTo(bx + bw * 0.65, wallTop - roofH * 0.48);
+          b.lineTo(bx + bw + 0.8, wallTop + 0.8);
         } else {
-          b.moveTo(bx, baseY);
-          b.lineTo(bx, wallTop - roofH);
-          b.lineTo(bx + bw, wallTop);
-          b.lineTo(bx + bw, baseY);
+          b.moveTo(bx - 0.7, wallTop - roofH);
+          b.lineTo(bx + bw + 0.7, wallTop + 0.8);
+          b.lineTo(bx - 0.7, wallTop + 0.8);
         }
         b.closePath();
         b.fill();
 
         if (hSpec.chimney) {
           const chW = Math.max(1.3, bw * 0.11);
-          b.fillRect(bx + bw * 0.72, wallTop - roofH * 0.9, chW, roofH * 0.6);
+          b.fillRect(bx + bw * 0.72, wallTop - roofH * 0.92, chW, roofH * 0.68);
         }
+      };
+
+      const drawCoastalTrees = (xs, baseElev, shadeColor) => {
+        b.fillStyle = rgbStr(shadeColor);
+        for (const [tx, th] of xs) {
+          const cx = tx * w;
+          const cy = horizonY - baseElev * townHScale + 2;
+          const hPx = th * townHScale;
+          b.beginPath();
+          b.moveTo(cx - hPx * 0.32, cy + 4);
+          b.quadraticCurveTo(cx - hPx * 0.22, cy - hPx * 0.55, cx, cy - hPx);
+          b.quadraticCurveTo(cx + hPx * 0.22, cy - hPx * 0.55, cx + hPx * 0.32, cy + 4);
+          b.closePath();
+          b.fill();
+        }
+      };
+
+      // --- PASS A: Tier 2 (Upper hillside cottages) -> grounded by solid Mid-Hillside Terrace Slope ---
+      for (const hSpec of this.villageHouses) {
+        if (hSpec.tier === 2) drawTerracedCottage(hSpec);
       }
+      drawCoastalTrees(
+        [[0.026, 0.015], [0.058, 0.014], [0.098, 0.016], [0.136, 0.013], [0.172, 0.014]],
+        0.033,
+        lerpRgb(a.hillFar, a.hillNear, 0.45)
+      );
+
+      // Continuous solid mid-hillside embankment covering upper foundations & supporting Tier 1!
+      const midSlopeColor = lerpRgb(a.hillFar, a.hillNear, 0.48);
+      b.fillStyle = rgbStr(midSlopeColor);
+      b.beginPath();
+      b.moveTo(0, horizonY + 1);
+      b.lineTo(0, horizonY - 0.031 * townHScale);
+      b.bezierCurveTo(
+        w * 0.08, horizonY - 0.040 * townHScale,
+        w * 0.18, horizonY - 0.026 * townHScale,
+        w * 0.31, horizonY + 1
+      );
+      b.closePath();
+      b.fill();
+
+      // Right hamlet mid embankment
+      b.beginPath();
+      b.moveTo(w * 0.81, horizonY + 1);
+      b.bezierCurveTo(
+        w * 0.88, horizonY - 0.022 * townHScale,
+        w * 0.94, horizonY - 0.024 * townHScale,
+        w, horizonY - 0.018 * townHScale
+      );
+      b.lineTo(w, horizonY + 1);
+      b.closePath();
+      b.fill();
+
+      // --- PASS B: Tier 1 (Mid hillside lane cottages) -> grounded by solid Lower Harbor Slope ---
+      for (const hSpec of this.villageHouses) {
+        if (hSpec.tier === 1) drawTerracedCottage(hSpec);
+      }
+      drawCoastalTrees(
+        [[0.036, 0.014], [0.064, 0.013], [0.118, 0.015], [0.173, 0.012], [0.232, 0.011], [0.875, 0.012], [0.938, 0.012]],
+        0.015,
+        lerpRgb(a.hillFar, a.hillNear, 0.72)
+      );
+
+      // Continuous solid lower village slope + stone retaining terrace anchoring Tier 1 down to the harbor!
+      const lowSlopeColor = lerpRgb(a.hillFar, a.hillNear, 0.78);
+      b.fillStyle = rgbStr(lowSlopeColor);
+      b.beginPath();
+      b.moveTo(0, horizonY + 1);
+      b.lineTo(0, horizonY - 0.018 * townHScale);
+      b.bezierCurveTo(
+        w * 0.10, horizonY - 0.024 * townHScale,
+        w * 0.21, horizonY - 0.013 * townHScale,
+        w * 0.325, horizonY + 1
+      );
+      b.closePath();
+      b.fill();
+
+      b.beginPath();
+      b.moveTo(w * 0.815, horizonY + 1);
+      b.bezierCurveTo(
+        w * 0.89, horizonY - 0.015 * townHScale,
+        w * 0.95, horizonY - 0.016 * townHScale,
+        w, horizonY - 0.012 * townHScale
+      );
+      b.lineTo(w, horizonY + 1);
+      b.closePath();
+      b.fill();
+
+      // --- PASS C: Tier 0 (Waterfront cottages & boathouses sitting directly on solid stone quay) ---
+      for (const hSpec of this.villageHouses) {
+        if (hSpec.tier === 0) drawTerracedCottage(hSpec);
+      }
+      drawCoastalTrees(
+        [[0.005, 0.011], [0.075, 0.010], [0.148, 0.010], [0.216, 0.009], [0.302, 0.008], [0.830, 0.009], [0.986, 0.009]],
+        0.002,
+        a.hillNear
+      );
 
       // 5. Stone Harbor Seawall, Small Wooden Jetty & Near Headland Lip
       b.fillStyle = rgbStr(a.hillNear);
@@ -1408,32 +1551,33 @@ window.Tidepost = window.Tidepost || {};
       b.fillStyle = waterGrad;
       b.fillRect(0, horizonY, w, h - horizonY);
 
-      const sheenGrad = b.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.34);
-      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.22));
-      sheenGrad.addColorStop(0.55, rgbStr(a.skyHorizon, 0.06));
+      const sheenGrad = b.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.42);
+      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.34));
+      sheenGrad.addColorStop(0.45, rgbStr(a.skyHorizon, 0.14));
       sheenGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
       b.fillStyle = sheenGrad;
-      b.fillRect(0, horizonY, w, (h - horizonY) * 0.34);
+      b.fillRect(0, horizonY, w, (h - horizonY) * 0.42);
 
-      // Soft seamless shoreline ambient occlusion shadow (feathered horizontally — zero vertical seams!)
-      const leftShadow = b.createRadialGradient(w * 0.16, horizonY, 10, w * 0.16, horizonY, w * 0.32);
-      leftShadow.addColorStop(0, "rgba(4, 10, 16, 0.34)");
-      leftShadow.addColorStop(0.7, "rgba(4, 10, 16, 0.14)");
-      leftShadow.addColorStop(1, "rgba(4, 10, 16, 0)");
-      b.save();
-      b.beginPath();
-      b.rect(0, horizonY, w, 26);
-      b.clip();
-      b.fillStyle = leftShadow;
-      b.fillRect(0, horizonY, w * 0.52, 26);
-
-      const rightShadow = b.createRadialGradient(w * 0.88, horizonY, 8, w * 0.88, horizonY, w * 0.24);
-      rightShadow.addColorStop(0, "rgba(4, 10, 16, 0.32)");
-      rightShadow.addColorStop(0.7, "rgba(4, 10, 16, 0.12)");
-      rightShadow.addColorStop(1, "rgba(4, 10, 16, 0)");
-      b.fillStyle = rightShadow;
-      b.fillRect(w * 0.62, horizonY, w * 0.38, 26);
-      b.restore();
+      // Soft seamless shoreline ambient occlusion shadow (elliptical vertical fade — zero clip seam!)
+      const drawFeatheredShadow = (cx, rx, ry, alpha) => {
+        b.save();
+        b.beginPath();
+        b.rect(0, horizonY, w, ry + 2);
+        b.clip();
+        b.translate(cx, horizonY);
+        b.scale(1, ry / rx);
+        const g = b.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+        g.addColorStop(0, `rgba(4, 10, 18, ${alpha})`);
+        g.addColorStop(0.55, `rgba(4, 10, 18, ${(alpha * 0.42).toFixed(3)})`);
+        g.addColorStop(1, "rgba(4, 10, 18, 0)");
+        b.fillStyle = g;
+        b.beginPath();
+        b.arc(0, 0, rx, 0, Math.PI * 2);
+        b.fill();
+        b.restore();
+      };
+      drawFeatheredShadow(w * 0.16, w * 0.30, 26, 0.34);
+      drawFeatheredShadow(w * 0.88, w * 0.22, 22, 0.30);
     }
 
     render() {
@@ -1770,14 +1914,17 @@ window.Tidepost = window.Tidepost || {};
         ctx.fillStyle = "#ffe5a8";
         ctx.fillRect(winX - 1.1, winY - 0.9, 2.2, 1.7);
 
-        // Tiny masthead / bow lantern pinpoint
+        // Tiny masthead / maritime bow navigation pinpoint (subtle emerald starboard / ruby port!)
         const tipX = isMoving ? len * 0.48 : mastX;
         const tipY = isMoving ? -2.9 * mobileScale : -1.5 * mobileScale - mastH;
-        ctx.globalAlpha = lampVis * 0.46;
-        ctx.drawImage(this.warmLampSprite, tipX - 4.5, tipY - 4.5, 9, 9);
-        ctx.globalAlpha = lampVis * 0.92;
-        ctx.fillStyle = "#fff4d6";
-        ctx.fillRect(tipX - 0.7, tipY - 0.7, 1.4, 1.4);
+        const navSprite = isMoving
+          ? (dir > 0 ? this.starboardLampSprite : this.portLampSprite)
+          : this.warmLampSprite;
+        ctx.globalAlpha = lampVis * 0.62;
+        ctx.drawImage(navSprite, tipX - 5, tipY - 5, 10, 10);
+        ctx.globalAlpha = lampVis * 0.95;
+        ctx.fillStyle = isMoving ? (dir > 0 ? "#b8ffe0" : "#ffc2b8") : "#fff4d6";
+        ctx.fillRect(tipX - 0.8, tipY - 0.8, 1.6, 1.6);
 
         ctx.restore();
       };
@@ -1823,6 +1970,16 @@ window.Tidepost = window.Tidepost || {};
           ctx.fillStyle = "#fff4d8";
           ctx.fillRect(lx - 1, ly - 1, 2, 2);
         }
+
+        // Tiny ruby maritime harbor-entrance marker on the tip of the left wooden jetty
+        const jx = w * 0.336;
+        const jy = horizonY - 3.6;
+        const jPulse = 0.72 + 0.28 * Math.sin(this.time * 1.9);
+        ctx.globalAlpha = a.villageGlow * jPulse * 0.78;
+        ctx.drawImage(this.portLampSprite, jx - 6, jy - 6, 12, 12);
+        ctx.globalAlpha = a.villageGlow * 0.96;
+        ctx.fillStyle = "#ff9c8e";
+        ctx.fillRect(jx - 0.9, jy - 0.9, 1.8, 1.8);
         ctx.restore();
       }
 
@@ -2035,10 +2192,10 @@ window.Tidepost = window.Tidepost || {};
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // 1. Soft Shimmering Vertical Water Reflection (sprite column + zero-gradient ripple bands!)
-      const reflLen = (44 + depth * 82) * scale * boost;
-      ctx.globalAlpha = alpha * 0.26 * flicker;
-      ctx.drawImage(glowSprite, x - bodyW * 0.9, y + baseH * 0.2, bodyW * 1.8, reflLen * 1.05);
+      // 1. Soft Shimmering Vertical Water Reflection (rich luminous column + zero-gradient ripple bands!)
+      const reflLen = (46 + depth * 86) * scale * boost;
+      ctx.globalAlpha = alpha * 0.35 * flicker;
+      ctx.drawImage(glowSprite, x - bodyW * 0.98, y + baseH * 0.15, bodyW * 1.96, reflLen * 1.08);
 
       const bands = this.isMobile
         ? Math.max(6, Math.round(8 * scale))
@@ -2049,7 +2206,7 @@ window.Tidepost = window.Tidepost || {};
         const ry = y + baseH * 0.9 + Math.pow(bf, 1.15) * reflLen;
         const waveShift = Math.sin(this.time * 2.0 + b * 0.9 + l.bobPhase) * (1.8 + bf * 5.2) * scale;
         const segW = bodyW * (0.86 - bf * 0.42) * (0.7 + 0.3 * Math.sin(this.time * 2.8 + b * 1.7));
-        const segAlpha = (1 - bf) * (1 - bf) * 0.28 * flicker * Math.min(1.4, boost);
+        const segAlpha = (1 - bf) * (1 - bf) * 0.35 * flicker * Math.min(1.4, boost);
         if (segAlpha <= 0.01) continue;
         ctx.globalAlpha = alpha * segAlpha;
         ctx.strokeStyle = l.pigment.paper;

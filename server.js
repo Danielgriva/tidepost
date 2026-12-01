@@ -45,7 +45,7 @@ const SPOTIFY_CLIENT_ID = (process.env.SPOTIFY_CLIENT_ID || "").trim();
 const SPOTIFY_CLIENT_SECRET = (process.env.SPOTIFY_CLIENT_SECRET || "").trim();
 
 const VALID_RITUALS = new Set(["keep", "unsaid", "letgo"]);
-const VALID_PIGMENTS = new Set(["beeswax", "persimmon", "celadon", "plum", "seasalt"]);
+const VALID_PIGMENTS = new Set(["beeswax", "persimmon", "sakura", "amber", "celadon", "indigo", "plum", "seasalt"]);
 const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const SP_ID_RE = /^[a-zA-Z0-9]{22}$/;
 const DZ_ID_RE = /^\d{1,15}$/;
@@ -114,7 +114,7 @@ const SEED_LANTERNS = [
   {
     id: "seed-3",
     ritual: "unsaid",
-    pigment: "plum",
+    pigment: "sakura",
     recipient: "For the friend I never told",
     message:
       "Every time you laugh and nudge my shoulder, I rehearse telling you that it has been you from the very beginning. I keep swallowing the words because I would rather have you in my life quietly than risk losing the warmth between us.",
@@ -137,7 +137,7 @@ const SEED_LANTERNS = [
   {
     id: "seed-4",
     ritual: "keep",
-    pigment: "seasalt",
+    pigment: "indigo",
     recipient: "For the nights I learned to stay",
     message:
       "So many plans slipped through my fingers this year, and for a long time I felt empty-handed. Tonight under this crescent moon, it finally sank in that the tenderness I still know how to give cannot be taken away from me.",
@@ -183,7 +183,7 @@ const SEED_LANTERNS = [
   {
     id: "seed-6",
     ritual: "unsaid",
-    pigment: "beeswax",
+    pigment: "amber",
     recipient: "For an older version of us",
     message:
       "Even though our paths curved in different directions, I never stopped hoping you wake up on quiet mornings and feel genuinely glad to be where you are. Some people leave your daily life and still keep a warm corner of your heart forever.",
@@ -231,7 +231,7 @@ const SEED_LANTERNS = [
   {
     id: "harbor-2",
     ritual: "keep",
-    pigment: "persimmon",
+    pigment: "sakura",
     recipient: "For the small habits that stayed",
     message:
       "I did not notice the exact moment you became woven into my days, only that I now save the corner seat without thinking and hum the melody you always play while making coffee. The gentlest bonds happen so quietly you almost miss them forming.",
@@ -255,7 +255,7 @@ const SEED_LANTERNS = [
   {
     id: "harbor-3",
     ritual: "unsaid",
-    pigment: "seasalt",
+    pigment: "indigo",
     recipient: "For a chapter I had to close",
     message:
       "For months I wished I could rewind to the night we first met just to hold onto the beginning a little tighter. Tonight I am finally learning how to be grateful that we crossed paths at all, without trying to drag yesterday back into tomorrow.",
