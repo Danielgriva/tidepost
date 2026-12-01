@@ -155,35 +155,164 @@ window.Tidepost = window.Tidepost || {};
     mCtx.fill();
     ctx.drawImage(moonCut, mx - 36, my - 36);
 
-    // Headlands
-    ctx.fillStyle = "#0e1c29";
+    // Soft urban nightglow behind coastal skyline
+    const leftGlow = ctx.createRadialGradient(
+      plateX + plateW * 0.16,
+      plateHorizon - 4,
+      10,
+      plateX + plateW * 0.16,
+      plateHorizon - 4,
+      plateW * 0.25
+    );
+    leftGlow.addColorStop(0, "rgba(242, 178, 102, 0.22)");
+    leftGlow.addColorStop(0.55, "rgba(218, 142, 92, 0.08)");
+    leftGlow.addColorStop(1, "rgba(218, 142, 92, 0)");
+    ctx.fillStyle = leftGlow;
+    ctx.fillRect(plateX, plateHorizon - 140, plateW * 0.45, 142);
+
+    // Far coastal headlands
+    ctx.fillStyle = "#101e2c";
     ctx.beginPath();
     ctx.moveTo(plateX, plateHorizon + 1);
-    ctx.lineTo(plateX, plateHorizon - 54);
+    ctx.lineTo(plateX, plateHorizon - 58);
     ctx.bezierCurveTo(
       plateX + plateW * 0.14,
-      plateHorizon - 72,
-      plateX + plateW * 0.26,
-      plateHorizon - 18,
-      plateX + plateW * 0.42,
+      plateHorizon - 78,
+      plateX + plateW * 0.27,
+      plateHorizon - 20,
+      plateX + plateW * 0.43,
       plateHorizon + 1
     );
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(plateX + plateW * 0.68, plateHorizon + 1);
+    ctx.moveTo(plateX + plateW * 0.67, plateHorizon + 1);
     ctx.bezierCurveTo(
-      plateX + plateW * 0.8,
+      plateX + plateW * 0.79,
       plateHorizon - 42,
       plateX + plateW * 0.9,
-      plateHorizon - 60,
+      plateHorizon - 62,
       plateX + plateW,
       plateHorizon - 38
     );
     ctx.lineTo(plateX + plateW, plateHorizon + 1);
     ctx.closePath();
     ctx.fill();
+
+    // Distant Coastal City Skyline Buildings & Glowing Windows
+    const skylineSpecs = [
+      { nx: 0.015, nw: 0.024, nh: 28, spire: false },
+      { nx: 0.039, nw: 0.020, nh: 44, spire: false },
+      { nx: 0.059, nw: 0.028, nh: 34, spire: false },
+      { nx: 0.087, nw: 0.022, nh: 64, spire: true },
+      { nx: 0.109, nw: 0.021, nh: 48, spire: false },
+      { nx: 0.130, nw: 0.026, nh: 78, spire: true },
+      { nx: 0.156, nw: 0.020, nh: 54, spire: false },
+      { nx: 0.176, nw: 0.026, nh: 66, spire: false },
+      { nx: 0.202, nw: 0.022, nh: 42, spire: false },
+      { nx: 0.224, nw: 0.024, nh: 52, spire: false },
+      { nx: 0.248, nw: 0.019, nh: 32, spire: false },
+      { nx: 0.267, nw: 0.021, nh: 24, spire: false },
+      // Far right coastal town past the lighthouse
+      { nx: 0.825, nw: 0.020, nh: 24, spire: false },
+      { nx: 0.845, nw: 0.023, nh: 36, spire: false },
+      { nx: 0.868, nw: 0.021, nh: 44, spire: true },
+      { nx: 0.889, nw: 0.024, nh: 30, spire: false },
+      { nx: 0.913, nw: 0.022, nh: 40, spire: false },
+      { nx: 0.935, nw: 0.025, nh: 28, spire: false },
+      { nx: 0.960, nw: 0.024, nh: 22, spire: false }
+    ];
+
+    const winTones = ["255, 224, 162", "248, 200, 126", "255, 240, 208", "238, 176, 118"];
+    for (const b of skylineSpecs) {
+      const bx = plateX + b.nx * plateW;
+      const bw = b.nw * plateW;
+      const bh = b.nh;
+      const by = plateHorizon - bh + 2;
+
+      ctx.fillStyle = "#0b1622";
+      ctx.fillRect(bx, by, bw, bh);
+
+      if (b.spire) {
+        const sx = bx + bw * 0.5;
+        ctx.strokeStyle = "#0a141e";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sx, by);
+        ctx.lineTo(sx, by - 11);
+        ctx.stroke();
+
+        ctx.fillStyle = "rgba(235, 112, 92, 0.82)";
+        ctx.beginPath();
+        ctx.arc(sx, by - 11.5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const cols = Math.max(2, Math.round(bw / 6));
+      const rows = Math.max(3, Math.round(bh / 7));
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (rand() < 0.4) {
+            const wx = bx + 3 + ((c + 0.5) / cols) * Math.max(4, bw - 6);
+            const wy = by + 4 + ((r + 0.5) / rows) * Math.max(4, bh - 8);
+            ctx.fillStyle = `rgba(${winTones[Math.floor(rand() * winTones.length)]}, ${(0.55 + rand() * 0.4).toFixed(2)})`;
+            ctx.fillRect(wx - 1.1, wy - 1.1, 2.2, 2.2);
+          }
+        }
+      }
+    }
+
+    // Subtle Headland Lighthouse + Volumetric Beam
+    const lhX = plateX + plateW * 0.775;
+    const lhBaseY = plateHorizon - 14;
+    const lhTopY = lhBaseY - 24;
+
+    const beam = ctx.createLinearGradient(lhX, lhTopY, lhX - plateW * 0.32, lhTopY - 24);
+    beam.addColorStop(0, "rgba(255, 232, 178, 0.28)");
+    beam.addColorStop(0.6, "rgba(245, 212, 146, 0.07)");
+    beam.addColorStop(1, "rgba(245, 212, 146, 0)");
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(lhX, lhTopY);
+    ctx.lineTo(lhX - plateW * 0.32, lhTopY - 40);
+    ctx.lineTo(lhX - plateW * 0.32, lhTopY + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#0a151f";
+    ctx.beginPath();
+    ctx.moveTo(lhX - 3.6, lhBaseY + 3);
+    ctx.lineTo(lhX - 2, lhTopY);
+    ctx.lineTo(lhX + 2, lhTopY);
+    ctx.lineTo(lhX + 3.6, lhBaseY + 3);
+    ctx.closePath();
+    ctx.fill();
+
+    const lhHalo = ctx.createRadialGradient(lhX, lhTopY, 0.5, lhX, lhTopY, 16);
+    lhHalo.addColorStop(0, "rgba(255, 240, 198, 0.85)");
+    lhHalo.addColorStop(0.4, "rgba(242, 186, 94, 0.25)");
+    lhHalo.addColorStop(1, "rgba(242, 186, 94, 0)");
+    ctx.fillStyle = lhHalo;
+    ctx.beginPath();
+    ctx.arc(lhX, lhTopY, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Waterfront Promenade Lamps
+    const promLamps = [];
+    for (let x = 0.02; x <= 0.29; x += 0.022) promLamps.push(x);
+    for (let x = 0.82; x <= 0.98; x += 0.025) promLamps.push(x);
+    for (const nx of promLamps) {
+      const px = plateX + nx * plateW;
+      const py = plateHorizon - 2;
+      const g = ctx.createRadialGradient(px, py, 0.5, px, py, 7);
+      g.addColorStop(0, "rgba(250, 206, 128, 0.78)");
+      g.addColorStop(1, "rgba(250, 206, 128, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Water
     const water = ctx.createLinearGradient(0, plateHorizon, 0, plateY + plateH);
@@ -192,6 +321,97 @@ window.Tidepost = window.Tidepost || {};
     water.addColorStop(1, "#08121b");
     ctx.fillStyle = water;
     ctx.fillRect(plateX, plateHorizon, plateW, plateY + plateH - plateHorizon);
+
+    // Feathered City Lights Water Reflections (clipped below horizon)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plateX, plateHorizon, plateW, plateY + plateH - plateHorizon);
+    ctx.clip();
+
+    const drawCardShoreGlow = (cx, rx, ry, alpha) => {
+      ctx.save();
+      ctx.translate(cx, plateHorizon);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, rx * 0.06, 0, 0, rx);
+      g.addColorStop(0, `rgba(242, 186, 110, ${alpha.toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(232, 168, 96, ${(alpha * 0.42).toFixed(3)})`);
+      g.addColorStop(1, "rgba(232, 168, 96, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    drawCardShoreGlow(plateX + plateW * 0.14, plateW * 0.22, 85, 0.22);
+    drawCardShoreGlow(plateX + plateW * 0.91, plateW * 0.14, 62, 0.16);
+
+    ctx.lineCap = "round";
+    for (const nx of promLamps) {
+      const px = plateX + nx * plateW;
+      const maxLen = nx < 0.3 ? 46 : 28;
+      for (let s = 0; s < 7; s++) {
+        const sf = s / 7;
+        const ry = plateHorizon + 5 + Math.pow(sf, 1.2) * maxLen;
+        const sw = 3.5 + sf * 5.5;
+        ctx.strokeStyle = `rgba(248, 198, 116, ${((1 - sf) * (1 - sf) * 0.3).toFixed(3)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px - sw * 0.5, ry);
+        ctx.lineTo(px + sw * 0.5, ry);
+        ctx.stroke();
+      }
+    }
+
+    // Stream of Tiny Distant Fading Lanterns stretching toward the horizon
+    const waterH = plateY + plateH - plateHorizon;
+    const distantTones = [
+      { paper: "#f5cd82", glow: "242, 176, 78" },
+      { paper: "#ec9575", glow: "234, 126, 82" },
+      { paper: "#efe8d8", glow: "235, 222, 192" },
+      { paper: "#b5d6c2", glow: "152, 210, 178" }
+    ];
+    for (let i = 0; i < 64; i++) {
+      const dist = 0.08 + (i / 64) * 0.88; // 0 = closer, 1 = vanishing horizon
+      const p = 1 - dist;
+      const lane = (rand() - 0.5) * 2;
+      const spread = 0.16 + Math.pow(p, 0.8) * 0.36;
+      const dlx = plateX + (0.52 + lane * spread) * plateW;
+      const dly = plateHorizon + 3 + Math.pow(p, 2.2) * waterH * 0.58;
+      // Leave calm breathing room right behind the hero lantern
+      if (Math.hypot(dlx - (plateX + plateW * 0.5), dly - (plateY + plateH * 0.72)) < 96) continue;
+
+      const fade = Math.pow(p, 1.15) * (0.45 + rand() * 0.45);
+      const tone = distantTones[i % distantTones.length];
+      const sc = 0.18 + Math.pow(p, 1.35) * 0.55;
+      const bw = Math.max(1.8, 11 * sc);
+      const bh = Math.max(2.2, 13 * sc);
+
+      const dg = ctx.createRadialGradient(dlx, dly - bh * 0.4, 0.4, dlx, dly - bh * 0.4, Math.max(5, 18 * sc));
+      dg.addColorStop(0, `rgba(${tone.glow}, ${(fade * 0.58).toFixed(3)})`);
+      dg.addColorStop(1, `rgba(${tone.glow}, 0)`);
+      ctx.fillStyle = dg;
+      ctx.beginPath();
+      ctx.arc(dlx, dly - bh * 0.4, Math.max(5, 18 * sc), 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p > 0.28) {
+        const rg = ctx.createLinearGradient(dlx, dly + 1, dlx, dly + 1 + 18 * p);
+        rg.addColorStop(0, `rgba(${tone.glow}, ${(fade * 0.32).toFixed(3)})`);
+        rg.addColorStop(1, `rgba(${tone.glow}, 0)`);
+        ctx.strokeStyle = rg;
+        ctx.lineWidth = Math.max(1, bw * 0.55);
+        ctx.beginPath();
+        ctx.moveTo(dlx, dly + 1);
+        ctx.lineTo(dlx, dly + 1 + 18 * p);
+        ctx.stroke();
+      }
+
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = tone.paper;
+      ctx.fillRect(dlx - bw * 0.5, dly - bh, bw, bh);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
 
     // Center Floating Lantern Illustration
     const lx = plateX + plateW * 0.5;

@@ -99,6 +99,7 @@ window.Tidepost = window.Tidepost || {};
       this.clouds = [];
       this.cityBuildings = [];
       this.promenadeLights = [];
+      this.distantLanterns = [];
       this.raindrops = [];
       this.fireflies = [];
       this.ripples = [];
@@ -278,6 +279,24 @@ window.Tidepost = window.Tidepost || {};
         driftX: (Math.random() - 0.5) * 0.01,
         driftY: (Math.random() - 0.5) * 0.008
       }));
+
+      // Infinite stream of ~110 tiny distant background lanterns drifting and fading toward the horizon
+      const distantPigmentWeights = [0, 0, 0, 1, 1, 4, 4, 2, 3]; // Mostly warm beeswax/persimmon/seasalt
+      this.distantLanterns = Array.from({ length: 112 }, (_, i) => {
+        const pigment = PIGMENTS[distantPigmentWeights[i % distantPigmentWeights.length]];
+        // Distribute across depth [0..1] evenly with slight organic jitter
+        const dist = (i / 112 + rand() * (1 / 112)) % 1;
+        return {
+          dist,
+          lane: (rand() - 0.5) * 2, // -1..1 lateral distribution across cove
+          speed: 0.012 + rand() * 0.014,
+          size: 0.78 + rand() * 0.44,
+          phase: rand() * Math.PI * 2,
+          flickerSpeed: 2.2 + rand() * 3.4,
+          swayAmp: 0.004 + rand() * 0.008,
+          pigment
+        };
+      });
     }
 
     resize() {
@@ -645,6 +664,16 @@ window.Tidepost = window.Tidepost || {};
         if (cl.nx > 1.25) cl.nx = -0.25;
       }
 
+      // 2b. Infinite stream of distant fading background lanterns
+      for (const d of this.distantLanterns) {
+        d.dist += d.speed * dt * motionScale;
+        if (d.dist >= 1) {
+          d.dist -= 1;
+          d.lane = (Math.random() - 0.5) * 2;
+          d.phase = Math.random() * Math.PI * 2;
+        }
+      }
+
       // 3. Rain updates + raindrop ripples
       const activeRain = Math.round(c.rainCount);
       if (activeRain > 1 && !this.reducedMotion) {
@@ -983,7 +1012,10 @@ window.Tidepost = window.Tidepost || {};
         ctx.fillRect(0, horizonY - 48, w, 112);
       }
 
-      // 10. Depth-Sorted Floating Lanterns
+      // 9b. Infinite stream of tiny distant lanterns fading away toward the horizon
+      this._drawDistantLanterns(ctx, w, h, horizonY, a);
+
+      // 10. Depth-Sorted Foreground Interactive Lanterns
       const sortedLanterns = [...this.lanterns].sort((aNode, bNode) => aNode.ny - bNode.ny);
       for (const lantern of sortedLanterns) {
         this._drawLantern(ctx, lantern, horizonY);
@@ -1274,6 +1306,90 @@ window.Tidepost = window.Tidepost || {};
           ctx.stroke();
         }
       }
+      ctx.restore();
+    }
+
+    _drawDistantLanterns(ctx, w, h, horizonY, a) {
+      const waterH = h - horizonY;
+      // Sort furthest-first (highest dist first) for natural depth layering
+      const ordered = [...this.distantLanterns].sort((x, y) => y.dist - x.dist);
+      const searchDim = this.highlightIds ? 0.42 : 1;
+      // Softly adapt glow visibility across twilight/rain/mist/dawn
+      const atmoVis = 0.55 + a.villageGlow * 0.45;
+      const channelCenter = 0.53;
+
+      ctx.save();
+      ctx.lineCap = "round";
+
+      for (const d of ordered) {
+        const p = 1 - d.dist; // 1 = closer mid-far water, 0 = vanishing horizon
+        // Smooth organic birth near mid-far cove & asymptotic fade-out into horizon infinity
+        const fadeIn = smoothstep(d.dist / 0.14);
+        const fadeOut = Math.pow(1 - smoothstep((d.dist - 0.18) / 0.82), 1.35);
+        const flicker = 0.84 + 0.16 * Math.sin(this.time * d.flickerSpeed + d.phase);
+        const alpha = fadeIn * fadeOut * flicker * searchDim * atmoVis * 0.86;
+        if (alpha <= 0.012) continue;
+
+        // Perspective foreshortening: density increases naturally near the horizon line
+        const y = horizonY + 2 + Math.pow(p, 2.35) * waterH * 0.52;
+
+        // Converge gracefully toward the open sea passage between the two headlands
+        const spread = 0.14 + Math.pow(p, 0.78) * 0.4;
+        const sway = Math.sin(this.time * 0.48 + d.phase) * d.swayAmp * (0.4 + p);
+        const nx = channelCenter + d.lane * spread + sway;
+        if (nx < -0.02 || nx > 1.02) continue;
+        const x = nx * w;
+
+        const scale = (0.14 + Math.pow(p, 1.35) * 0.52) * d.size;
+        const bodyW = Math.max(1.5, 11.5 * scale);
+        const bodyH = Math.max(1.8, 13.5 * scale);
+
+        // Soft miniature glow halo
+        const glowR = Math.max(3.5, 17 * scale);
+        const halo = ctx.createRadialGradient(x, y - bodyH * 0.4, 0.4, x, y - bodyH * 0.4, glowR);
+        halo.addColorStop(0, `rgba(${d.pigment.glow}, ${(alpha * 0.58).toFixed(3)})`);
+        halo.addColorStop(0.45, `rgba(${d.pigment.glow}, ${(alpha * 0.18).toFixed(3)})`);
+        halo.addColorStop(1, `rgba(${d.pigment.glow}, 0)`);
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(x, y - bodyH * 0.4, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Delicate water reflection beneath closer distant lanterns
+        if (p > 0.24) {
+          const reflH = (6 + p * 22) * d.size;
+          const rg = ctx.createLinearGradient(x, y + 1, x, y + 1 + reflH);
+          rg.addColorStop(0, `rgba(${d.pigment.reflection}, ${(alpha * 0.34).toFixed(3)})`);
+          rg.addColorStop(1, `rgba(${d.pigment.reflection}, 0)`);
+          ctx.strokeStyle = rg;
+          ctx.lineWidth = Math.max(1, bodyW * 0.55);
+          ctx.beginPath();
+          ctx.moveTo(x, y + 1);
+          ctx.lineTo(x + Math.sin(this.time * 1.6 + d.phase) * 1.4, y + 1 + reflH);
+          ctx.stroke();
+        }
+
+        // Tiny luminous lantern silhouette (soft glowing bead when very far, miniature paper box when closer)
+        if (bodyW < 2.6) {
+          ctx.fillStyle = `rgba(255, 242, 212, ${(alpha * 0.95).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y - bodyH * 0.45, Math.max(0.95, bodyW * 0.48), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.globalAlpha = alpha;
+          // Miniature paper body
+          ctx.fillStyle = d.pigment.paper;
+          ctx.fillRect(x - bodyW * 0.5, y - bodyH, bodyW, bodyH);
+          // Warm candle center
+          ctx.fillStyle = d.pigment.core;
+          ctx.fillRect(x - bodyW * 0.26, y - bodyH * 0.72, bodyW * 0.52, bodyH * 0.48);
+          // Tiny cedar raft base
+          ctx.fillStyle = "rgba(18, 28, 36, 0.72)";
+          ctx.fillRect(x - bodyW * 0.62, y - 0.6, bodyW * 1.24, Math.max(1, 1.8 * scale));
+          ctx.globalAlpha = 1;
+        }
+      }
+
       ctx.restore();
     }
 
