@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Tidepost — Mobile View</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;600&family=Shippori+Mincho:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 25%, #162838 0%, #09121a 100%);
+      color: #f4eee2;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Karla", "Segoe UI", sans-serif;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    /* On real mobile screens, jump straight into full-bleed Tidepost */
+    .phone-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+      padding: 1.25rem;
+      height: 100dvh;
+      justify-content: center;
+    }
+
+    .ios-device-shell {
+      position: relative;
+      width: min(393px, calc((100dvh - 108px) * 0.461));
+      aspect-ratio: 393 / 852;
+      border-radius: 50px;
+      padding: 11px;
+      background: linear-gradient(145deg, #2a3642 0%, #141c24 55%, #232f3a 100%);
+      box-shadow:
+        0 34px 80px rgba(3, 8, 14, 0.72),
+        0 6px 20px rgba(3, 8, 14, 0.45),
+        inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    }
+
+    .ios-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 40px;
+      overflow: hidden;
+      background: #0e1a24;
+      isolation: isolate;
+      transform: translateZ(0);
+      -webkit-mask-image: -webkit-radial-gradient(white, black);
+    }
+
+    .dynamic-island {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 26px;
+      border-radius: 999px;
+      background: #060a0e;
+      z-index: 10;
+      pointer-events: none;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    .home-indicator {
+      position: absolute;
+      bottom: 7px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 122px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.42);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #0e1a24;
+      border-radius: 40px;
+    }
+
+    .preview-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      background: rgba(20, 32, 44, 0.44);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(20px) saturate(160%);
+      font-size: 0.82rem;
+      color: rgba(244, 238, 226, 0.82);
+    }
+
+    .preview-bar a {
+      color: #f2be6b;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .preview-bar a:hover {
+      text-decoration: underline;
+    }
+
+    .dot-sep {
+      opacity: 0.4;
+    }
+  </style>
+  <script>
+    // If opened directly on a narrow mobile device, redirect straight to native full-screen index.html
+    if (window.innerWidth <= 520) {
+      window.location.replace("index.html");
+    }
+  </script>
+</head>
+<body>
+  <div class="phone-stage">
+    <div class="ios-device-shell">
+      <div class="ios-screen">
+        <div class="dynamic-island" aria-hidden="true"></div>
+        <iframe src="index.html?framed=ios" title="Tidepost Mobile Experience" allow="autoplay"></iframe>
+        <div class="home-indicator" aria-hidden="true"></div>
+      </div>
+    </div>
+
+    <div class="preview-bar">
+      <span>Tidepost Mobile Preview (iOS)</span>
+      <span class="dot-sep" aria-hidden="true">·</span>
+      <a href="index.html">Open full PC view</a>
+    </div>
+  </div>
+</body>
+</html>

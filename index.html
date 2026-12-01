@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en" data-atmosphere="blue-hour">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Tidepost" />
+  <meta name="description" content="Tidepost — A quiet coastal harbor for what you keep, what went unsaid, and what you're ready to let drift." />
+  <meta name="theme-color" content="#0e1a24" />
+  <title>Tidepost — A Quiet Harbor for Small Lights</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;600&family=Shippori+Mincho:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="styles/tokens.css?v=6" />
+  <link rel="stylesheet" href="styles/main.css?v=6" />
+</head>
+<body>
+  <main class="harbor-stage" id="harbor-stage">
+    <!-- Full-bleed living shin-hanga coastal canvas with distant city lights & auto weather cycle -->
+    <canvas
+      id="harbor-canvas"
+      aria-label="A calm coastal harbor with distant city lights and floating paper lanterns reflecting on the water. Touch the water to send ripples, or open a lantern to read."
+    ></canvas>
+
+    <div class="stage-grain" aria-hidden="true"></div>
+    <div class="stage-scrim-top" aria-hidden="true"></div>
+    <div class="stage-scrim-bottom" aria-hidden="true"></div>
+
+    <!-- Top iOS Translucent Harbor Bar -->
+    <header class="harbor-header">
+      <a href="#top" class="brand-mark" id="brand-home" aria-label="Tidepost home">
+        <svg class="brand-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 5h8l1 12H7L8 5Z" />
+          <path d="M5 17h14l-1.2 2.5H6.2L5 17Z" />
+          <path d="M12 9.2c1 1.2 1.4 2.1 1.4 2.9a1.4 1.4 0 1 1-2.8 0c0-.8.4-1.7 1.4-2.9Z" fill="currentColor" stroke="none" />
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">Tidepost</span>
+          <span class="brand-tide" id="tide-note">Blue hour · calm tide</span>
+        </span>
+      </a>
+
+      <!-- Translucent iOS Search-by-Name Pill & Results Sheet -->
+      <div class="ios-search-wrap" id="search-wrap">
+        <div class="ios-search-field">
+          <svg class="ios-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.8" />
+            <path d="m20 20-4.2-4.2" />
+          </svg>
+          <label class="sr-only" for="name-search-input">Search lanterns by name or words</label>
+          <input
+            type="search"
+            id="name-search-input"
+            class="ios-search-input"
+            placeholder="Search a name..."
+            autocomplete="off"
+            aria-expanded="false"
+            aria-controls="search-results-panel"
+          />
+          <button
+            type="button"
+            class="ios-search-clear"
+            id="search-clear-btn"
+            aria-label="Clear search"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M7 7l10 10M17 7 7 17" />
+            </svg>
+          </button>
+        </div>
+
+        <div
+          class="ios-search-popover"
+          id="search-results-panel"
+          role="region"
+          aria-label="Matching lanterns"
+          hidden
+        >
+          <div class="ios-popover-header">
+            <span class="ios-popover-heading" id="search-panel-heading">Lanterns in the harbor</span>
+            <span class="ios-popover-count" id="search-panel-count"></span>
+          </div>
+          <div class="ios-popover-list" id="search-results-list"></div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          class="ios-glass-btn"
+          id="sound-toggle"
+          aria-pressed="false"
+          aria-label="Toggle calm music and harbor sound"
+          title="Calm music & harbor sound (M)"
+        >
+          <svg id="sound-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+            <path d="m22 9-6 6" />
+            <path d="m16 9 6 6" />
+          </svg>
+          <svg id="sound-icon-on" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.5 5.5a9.2 9.2 0 0 1 0 13" />
+          </svg>
+          <span class="btn-label" id="sound-label">Music off</span>
+        </button>
+
+        <button
+          type="button"
+          class="ios-glass-btn is-icon-only"
+          id="quiet-toggle"
+          aria-label="Hide controls to sit quietly by the water"
+          title="Sit quietly (H)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="2.7" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quiet Arrival Thesis in Upper Sky -->
+    <section class="arrival-whisper" id="arrival-whisper" aria-label="Harbor introduction">
+      <h1>A quiet harbor for what you keep, what went unsaid, and what you are ready to let drift.</h1>
+      <p>Touch the water, open a drifting light, or fold your own from the pier.</p>
+    </section>
+
+    <!-- Lighthouse-Paced Breathing Guide -->
+    <div class="breath-guide" id="breath-guide" aria-live="off" aria-hidden="true">
+      <div class="breath-ring-wrap">
+        <div class="breath-ring-outer"></div>
+        <div class="breath-orb" id="breath-orb"></div>
+      </div>
+      <div class="breath-label" id="breath-label">Breathe in</div>
+      <button type="button" class="breath-exit" id="breath-exit">Return to the pier</button>
+    </div>
+
+    <!-- Bottom iOS Translucent Pier Dock -->
+    <nav class="pier-dock" aria-label="Pier actions">
+      <button type="button" class="primary-light-btn" id="open-composer-btn" title="Light a lantern (L)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3.5c2.4 2.9 4.5 5.4 4.5 8.6a4.5 4.5 0 1 1-9 0c0-3.2 2.1-5.7 4.5-8.6Z" />
+          <path d="M12 16.5v4" />
+        </svg>
+        <span>Light a lantern</span>
+      </button>
+
+      <div class="dock-divider" aria-hidden="true"></div>
+
+      <button
+        type="button"
+        class="dock-btn"
+        id="companion-toggle"
+        aria-pressed="true"
+        title="Show or hide fellow travelers' lanterns"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="9" cy="12" r="2.5" />
+          <circle cx="16.5" cy="9.5" r="2" />
+          <path d="M3 18.5c2.2-1.2 4.6-1.2 6.8 0s4.6 1.2 6.8 0 3.2-1.1 4.4-.5" />
+        </svg>
+        <span class="dock-label">Quiet company</span>
+      </button>
+
+      <button
+        type="button"
+        class="dock-btn"
+        id="breath-toggle"
+        aria-pressed="false"
+        title="Breathe with the lighthouse (B)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="7.5" />
+          <circle cx="12" cy="12" r="2.5" />
+        </svg>
+        <span class="dock-label">Breathe</span>
+      </button>
+    </nav>
+
+    <!-- Quiet View Restore Button -->
+    <button type="button" class="ios-glass-btn quiet-restore" id="quiet-restore-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14" />
+        <path d="M12 5v14" />
+      </svg>
+      <span>Show pier</span>
+    </button>
+
+    <!-- Hover Tooltip & Toast Status -->
+    <div class="lantern-whisper-tip" id="lantern-tip" role="tooltip" aria-hidden="true"></div>
+    <div class="harbor-toast" id="harbor-toast" role="status" aria-live="polite"></div>
+
+    <!-- ====================================================================
+         Mulberry Paper Composer Sheet (Write + Hold to Light)
+         ==================================================================== -->
+    <div class="sheet-backdrop" id="composer-backdrop" aria-hidden="true">
+      <section
+        class="paper-sheet"
+        id="composer-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="composer-title"
+      >
+        <div class="paper-inner">
+          <div class="paper-header">
+            <h2 class="paper-title" id="composer-title">Fold a lantern</h2>
+            <button type="button" class="paper-close" id="composer-close" aria-label="Close writing sheet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="ritual-tabs" role="group" aria-label="Choose lantern ritual" id="ritual-tabs">
+            <button type="button" class="ritual-tab" data-ritual="keep" aria-pressed="true">
+              <span class="ritual-dot" data-ritual="keep" aria-hidden="true"></span>
+              <span>Keep</span>
+            </button>
+            <button type="button" class="ritual-tab" data-ritual="unsaid" aria-pressed="false">
+              <span class="ritual-dot" data-ritual="unsaid" aria-hidden="true"></span>
+              <span>Unsaid</span>
+            </button>
+            <button type="button" class="ritual-tab" data-ritual="letgo" aria-pressed="false">
+              <span class="ritual-dot" data-ritual="letgo" aria-hidden="true"></span>
+              <span>Let go</span>
+            </button>
+          </div>
+
+          <p class="ritual-summary" id="ritual-summary"></p>
+
+          <div class="field-row">
+            <div class="field-label-row">
+              <label class="field-label" for="lantern-recipient">Addressed to (name, optional)</label>
+            </div>
+            <input
+              type="text"
+              id="lantern-recipient"
+              class="paper-input"
+              maxlength="72"
+              autocomplete="off"
+              placeholder="For a future afternoon, or leave blank"
+            />
+          </div>
+
+          <div class="field-row">
+            <div class="field-label-row">
+              <label class="field-label" for="lantern-message">Written on the paper</label>
+              <button type="button" class="prompt-cycle-btn" id="prompt-cycle-btn">
+                <span>Need a quiet prompt?</span>
+              </button>
+            </div>
+
+            <p class="prompt-whisper" id="prompt-whisper" hidden></p>
+
+            <textarea
+              id="lantern-message"
+              class="paper-textarea"
+              maxlength="420"
+              rows="4"
+              placeholder="A small light from today worth keeping..."
+            ></textarea>
+
+            <div class="textarea-meta">
+              <span class="field-error" id="composer-error" role="alert"></span>
+              <span id="char-count">0 / 420</span>
+            </div>
+          </div>
+
+          <!-- Optional Dedicated Music Search Bar -->
+          <div class="field-row song-picker-row">
+            <div class="field-label-row">
+              <label class="field-label" for="song-search-input">Dedicate a song (optional)</label>
+              <span class="song-ethics-note">Plays automatically when opened</span>
+            </div>
+
+            <div class="song-selected-wrap" id="song-selected-wrap" hidden>
+              <div class="song-selected-card" id="song-selected-card">
+                <img class="song-art" id="song-selected-art" alt="" width="44" height="44" />
+                <div class="song-meta">
+                  <div class="song-title-line">
+                    <span class="song-provider-badge" id="song-selected-provider" hidden>YouTube</span>
+                    <span class="song-title" id="song-selected-title"></span>
+                  </div>
+                  <div class="song-artist" id="song-selected-artist"></div>
+                </div>
+                <button type="button" class="song-remove-btn" id="song-remove-btn" aria-label="Remove dedicated song">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+
+              <input
+                type="text"
+                id="song-lyric-input"
+                class="song-lyric-input"
+                maxlength="180"
+                autocomplete="off"
+                placeholder="Optional: a lyric line from this song that stays with you..."
+              />
+            </div>
+
+            <div class="song-search-box" id="song-search-box">
+              <svg class="song-note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V6l11-2v12" />
+                <circle cx="6.5" cy="18" r="2.5" />
+                <circle cx="17.5" cy="16" r="2.5" />
+              </svg>
+              <input
+                type="search"
+                id="song-search-input"
+                class="song-search-input"
+                maxlength="120"
+                autocomplete="off"
+                placeholder="Search any song or artist (e.g. Yellow, Fix You, Sparkle)..."
+              />
+              <span class="song-search-status" id="song-search-status" aria-live="polite"></span>
+            </div>
+
+            <div class="song-results-list" id="song-results-list" hidden role="listbox" aria-label="Music search results"></div>
+          </div>
+
+          <div class="paper-options-row">
+            <div class="pigment-group">
+              <span class="pigment-label" id="pigment-group-label">Paper dye</span>
+              <div class="pigment-list" role="radiogroup" aria-labelledby="pigment-group-label" id="pigment-list"></div>
+            </div>
+
+            <label class="trace-toggle" id="no-trace-wrap" hidden>
+              <input type="checkbox" id="no-trace-check" />
+              <span>Keep private &amp; dissolve</span>
+            </label>
+          </div>
+
+          <p class="public-harbor-note" id="public-harbor-note">
+            Shared publicly on the harbor so anyone — including the person you wrote to — can find it by name.
+          </p>
+
+          <div class="ignition-footer">
+            <div class="lantern-mini-preview">
+              <div class="mini-lantern-stage" aria-hidden="true">
+                <svg class="ignition-ring" viewBox="0 0 52 52">
+                  <circle class="ignition-ring-track" cx="26" cy="26" r="22" />
+                  <circle class="ignition-ring-fill" id="ignition-ring-fill" cx="26" cy="26" r="22" />
+                </svg>
+                <svg class="mini-lantern-icon" id="mini-lantern-svg" viewBox="0 0 32 36">
+                  <polygon id="mini-lantern-body" points="6,5 26,5 28,28 4,28" fill="#f5cd82" stroke="rgba(29,39,48,0.36)" stroke-width="1.2" />
+                  <line x1="12" y1="5" x2="11" y2="28" stroke="rgba(29,39,48,0.24)" stroke-width="1" />
+                  <line x1="20" y1="5" x2="21" y2="28" stroke="rgba(29,39,48,0.24)" stroke-width="1" />
+                  <circle id="mini-lantern-core" cx="16" cy="18" r="4.5" fill="#fff8de" opacity="0.55" />
+                  <polygon points="3,28 29,28 27,32 5,32" fill="#1d2730" />
+                </svg>
+              </div>
+              <div class="ignition-hint" id="ignition-hint">Press and hold for a breath to light the wick.</div>
+            </div>
+
+            <button type="button" class="hold-light-btn" id="hold-light-btn">
+              <span class="hold-light-fill" id="hold-light-fill" aria-hidden="true"></span>
+              <span class="hold-light-content">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3.5c2.4 2.9 4.5 5.4 4.5 8.6a4.5 4.5 0 1 1-9 0c0-3.2 2.1-5.7 4.5-8.6Z" />
+                </svg>
+                <span id="hold-light-label">Hold to light &amp; keep</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ====================================================================
+         Mulberry Paper Lantern Reader Sheet
+         ==================================================================== -->
+    <div class="sheet-backdrop" id="reader-backdrop" aria-hidden="true">
+      <article
+        class="paper-sheet reader-sheet"
+        id="reader-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reader-seal-label"
+      >
+        <div class="paper-inner">
+          <div class="paper-header">
+            <div class="reader-meta-row">
+              <span class="reader-seal" id="reader-seal-label">
+                <span class="log-pigment-dot" id="reader-pigment-dot" aria-hidden="true"></span>
+                <span id="reader-ritual-text">Kept in the cove</span>
+              </span>
+              <span class="reader-stamp" id="reader-stamp"></span>
+            </div>
+
+            <button type="button" class="paper-close" id="reader-close" aria-label="Close lantern note">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+
+          <p class="reader-recipient" id="reader-recipient" hidden></p>
+          <p class="reader-message" id="reader-message"></p>
+
+          <!-- Dedicated Auto-Playing Song Card -->
+          <div class="reader-song-card" id="reader-song-card" hidden>
+            <blockquote class="reader-song-lyric" id="reader-song-lyric" hidden></blockquote>
+
+            <!-- Native Audio Player UI (for instant auto-playing catalog tracks) -->
+            <div class="reader-audio-player" id="reader-audio-player" hidden>
+              <div class="reader-audio-main">
+                <img class="song-art" id="reader-song-art" alt="" width="48" height="48" />
+                <div class="song-meta">
+                  <div class="song-title" id="reader-audio-title"></div>
+                  <div class="song-artist" id="reader-audio-artist"></div>
+                </div>
+                <button type="button" class="song-play-btn" id="reader-song-play" aria-label="Play or pause song">
+                  <svg id="reader-song-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
+                  </svg>
+                  <svg id="reader-song-icon-pause" hidden viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6.5" y="5.5" width="4" height="13" rx="1" />
+                    <rect x="13.5" y="5.5" width="4" height="13" rx="1" />
+                  </svg>
+                </button>
+              </div>
+              <div class="song-progress-track" aria-hidden="true">
+                <div class="song-progress-fill" id="reader-song-fill"></div>
+              </div>
+              <div class="reader-audio-links">
+                <span class="song-preview-tag" id="reader-audio-status">Playing song preview</span>
+                <div class="reader-audio-ext">
+                  <a href="#" id="reader-yt-listen" class="song-credit-link" target="_blank" rel="noopener noreferrer">YouTube ↗</a>
+                  <span class="dot-sep-paper" aria-hidden="true">·</span>
+                  <a href="#" id="reader-sp-listen" class="song-credit-link" target="_blank" rel="noopener noreferrer">Spotify ↗</a>
+                </div>
+              </div>
+            </div>
+
+            <!-- Official YouTube / Spotify IFrame Embed UI (when API keys are used) -->
+            <div class="reader-embed-wrap" id="reader-embed-wrap" hidden>
+              <div class="reader-song-header">
+                <div class="song-meta">
+                  <div class="song-title-line">
+                    <span class="song-provider-badge" id="reader-song-provider">YouTube</span>
+                    <span class="song-title" id="reader-song-title"></span>
+                  </div>
+                  <div class="song-artist" id="reader-song-artist"></div>
+                </div>
+                <a
+                  href="#"
+                  id="reader-song-credit"
+                  class="song-credit-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open on YouTube ↗
+                </a>
+              </div>
+              <div class="reader-embed-frame" id="reader-embed-frame"></div>
+            </div>
+          </div>
+
+          <div class="reader-actions">
+            <button type="button" class="paper-btn-primary" id="reader-witness-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 3v2M12 19v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3 12h2M19 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+              </svg>
+              <span id="reader-witness-label">Send warm light</span>
+            </button>
+
+            <button type="button" class="paper-btn-secondary" id="reader-keepsake-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 4v11" />
+                <path d="m7.5 11.5 4.5 4.5 4.5-4.5" />
+                <path d="M4 19.5h16" />
+              </svg>
+              <span>Save keepsake card</span>
+            </button>
+
+            <button type="button" class="paper-btn-quiet" id="reader-release-btn" hidden>
+              Let it drift away
+            </button>
+          </div>
+        </div>
+      </article>
+    </div>
+  </main>
+
+  <script src="js/prompts.js?v=6"></script>
+  <script src="js/audio.js?v=6"></script>
+  <script src="js/harbor.js?v=6"></script>
+  <script src="js/keepsake.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
+</body>
+</html>

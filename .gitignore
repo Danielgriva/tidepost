@@ -1,0 +1,7 @@
+# Local secrets & runtime harbor data
+.env
+data/
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,113 @@
+/* Tidepost — Design Tokens
+ * World: Shin-hanga coastal harbor (Prussian-slate water, distant glowing city skyline,
+ * translucent iOS frosted glass HUD, warm mineral-dyed mulberry paper letters).
+ */
+
+:root {
+  /* Core Harbor Surfaces */
+  --surface-harbor: #0e1a24;
+  --surface-harbor-deep: #09131b;
+  --surface-scrim: rgba(7, 13, 19, 0.52);
+
+  /* iOS Translucent Glass Material */
+  --ios-glass-bg: rgba(20, 32, 44, 0.36);
+  --ios-glass-bg-hover: rgba(28, 44, 58, 0.48);
+  --ios-glass-bg-strong: rgba(16, 27, 38, 0.62);
+  --ios-glass-border: rgba(255, 255, 255, 0.22);
+  --ios-glass-border-focus: rgba(242, 190, 107, 0.62);
+  --ios-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --ios-glass-blur: blur(22px) saturate(165%);
+
+  /* Physical Mulberry Paper Surfaces (Letters & Reader) */
+  --surface-paper: #f3ece0;
+  --surface-paper-deep: #e7decb;
+  --surface-paper-tint: #faf6ee;
+
+  /* Inks — High-contrast coastal tones (WCAG AA/AAA) */
+  --ink-light: #f4eee2;
+  --ink-light-muted: rgba(244, 238, 226, 0.78);
+  --ink-light-subtle: rgba(244, 238, 226, 0.56);
+
+  --ink-paper: #1d2730;
+  --ink-paper-muted: #4a5966;
+  --ink-paper-subtle: #5f6f7d;
+
+  /* Rules */
+  --rule-glass: rgba(255, 255, 255, 0.14);
+  --rule-paper: rgba(29, 39, 48, 0.14);
+  --rule-paper-strong: rgba(29, 39, 48, 0.28);
+
+  /* Mineral Accents */
+  --accent-amber: #e8a64b;
+  --accent-amber-bright: #f2be6b;
+  --accent-amber-soft: rgba(232, 166, 75, 0.2);
+  --accent-ink-on-amber: #161e26;
+
+  --accent-persimmon: #a14027;
+  --accent-persimmon-soft: rgba(161, 64, 39, 0.12);
+  --accent-celadon: #3c6e5c;
+  --accent-slate: #355069;
+
+  /* Lantern Mineral Pigments */
+  --pigment-beeswax: #f2c572;
+  --pigment-persimmon: #e58866;
+  --pigment-celadon: #9ec4ae;
+  --pigment-plum: #c39fb4;
+  --pigment-seasalt: #e8e0ce;
+
+  /* Typography */
+  --font-display: "Shippori Mincho", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Karla", "Segoe UI", sans-serif;
+
+  /* Type Scale */
+  --text-xs: 0.8125rem;   /* 13px */
+  --text-sm: 0.9375rem;   /* 15px */
+  --text-base: 1rem;      /* 16px */
+  --text-lg: 1.1875rem;   /* 19px */
+  --text-xl: 1.5rem;      /* 24px */
+
+  /* Spacing Rhythm */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-ios: 20px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-glass:
+    0 14px 36px rgba(5, 11, 18, 0.34),
+    0 2px 10px rgba(5, 11, 18, 0.22);
+  --shadow-sheet:
+    0 28px 64px rgba(5, 11, 17, 0.58),
+    0 8px 20px rgba(5, 11, 17, 0.36);
+
+  /* Motion */
+  --ease-out-calm: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-ios-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 180ms;
+  --duration-base: 320ms;
+  --duration-slow: 620ms;
+
+  /* Focus Rings */
+  --focus-ring: 2px solid var(--accent-amber);
+  --focus-ring-paper: 2px solid var(--accent-persimmon);
+}
+
+/* Slightly richer glass scrim during brighter First Light phase so text stays crisp */
+[data-atmosphere="first-light"] {
+  --ios-glass-bg: rgba(18, 30, 44, 0.48);
+  --ios-glass-bg-hover: rgba(24, 39, 56, 0.6);
+  --ios-glass-bg-strong: rgba(16, 28, 41, 0.72);
+}
+
+[data-atmosphere="still-mist"] {
+  --ios-glass-bg: rgba(18, 31, 40, 0.44);
+}

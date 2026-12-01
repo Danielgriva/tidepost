@@ -1,0 +1,1482 @@
+/* Tidepost — Living Shin-Hanga Harbor Canvas & Buoyancy Engine
+ * Features an automatic coastal weather/time cycle (Blue Hour -> Soft Rain -> Still Mist -> First Light),
+ * distant coastal city skyline with twinkling lights & water reflections, lighthouse sweep,
+ * shimmering lantern reflections, perspective ripples, rain, fireflies, and search highlighting.
+ */
+
+window.Tidepost = window.Tidepost || {};
+
+(function () {
+  const { PIGMENTS, ATMOSPHERES } = window.Tidepost;
+
+  function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function smoothstep(t) {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  }
+
+  function lerpRgb(c1, c2, t) {
+    return [
+      Math.round(lerp(c1[0], c2[0], t)),
+      Math.round(lerp(c1[1], c2[1], t)),
+      Math.round(lerp(c1[2], c2[2], t))
+    ];
+  }
+
+  function rgbStr(rgb, a = 1) {
+    return a >= 0.999
+      ? `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+      : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a.toFixed(3)})`;
+  }
+
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function pigmentById(id) {
+    return PIGMENTS.find((p) => p.id === id) || PIGMENTS[0];
+  }
+
+  function parseAtmo(atmo) {
+    return {
+      id: atmo.id,
+      label: atmo.label,
+      tideNote: atmo.tideNote,
+      skyTop: hexToRgb(atmo.skyTop),
+      skyMid: hexToRgb(atmo.skyMid),
+      skyHorizon: hexToRgb(atmo.skyHorizon),
+      skyGlow: hexToRgb(atmo.skyGlow),
+      waterTop: hexToRgb(atmo.waterTop),
+      waterMid: hexToRgb(atmo.waterMid),
+      waterDeep: hexToRgb(atmo.waterDeep),
+      hillFar: hexToRgb(atmo.hillFar),
+      hillNear: hexToRgb(atmo.hillNear),
+      moonColor: hexToRgb(atmo.moonColor),
+      mistAlpha: atmo.mistAlpha,
+      starAlpha: atmo.starAlpha,
+      rainCount: atmo.rainCount,
+      fireflyCount: atmo.fireflyCount,
+      lighthouseAlpha: atmo.lighthouseAlpha,
+      moonAlpha: atmo.moonAlpha,
+      villageGlow: atmo.villageGlow
+    };
+  }
+
+  class HarborEngine {
+    constructor(canvas, callbacks = {}) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext("2d", { alpha: false });
+      this.callbacks = callbacks;
+
+      this.width = window.innerWidth;
+      this.height = window.innerHeight;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this.time = 0;
+      this.lastFrame = performance.now();
+      this.rafId = null;
+
+      // Automatic continuous coastal atmosphere cycle:
+      // Each phase holds smoothly then crossfades over ~12s into the next mood
+      this.parsedAtmos = ATMOSPHERES.map(parseAtmo);
+      this.cyclePhaseDuration = 36; // seconds per mood (24s hold + 12s crossfade)
+      this.cycleClock = 0;
+      this.activeAtmoIndex = 0;
+      this.currentAtmo = this._blendAtmos(this.parsedAtmos[0], this.parsedAtmos[0], 0);
+
+      // Entities
+      this.stars = [];
+      this.clouds = [];
+      this.cityBuildings = [];
+      this.promenadeLights = [];
+      this.raindrops = [];
+      this.fireflies = [];
+      this.ripples = [];
+      this.witnessWaves = [];
+      this.embers = [];
+      this.lanterns = [];
+
+      // Search highlight filter (Set of matching IDs or null)
+      this.highlightIds = null;
+
+      // Interaction state
+      this.hoveredLantern = null;
+      this.draggedLantern = null;
+      this.pointerDownPos = null;
+      this.pointerMoved = false;
+      this.lastTrailTime = 0;
+
+      // Breathing mode sync
+      this.breathActive = false;
+      this.breathPhase = 0;
+
+      this._initStaticScenery();
+      this.resize();
+      this._bindEvents();
+    }
+
+    _blendAtmos(a, b, t) {
+      return {
+        skyTop: lerpRgb(a.skyTop, b.skyTop, t),
+        skyMid: lerpRgb(a.skyMid, b.skyMid, t),
+        skyHorizon: lerpRgb(a.skyHorizon, b.skyHorizon, t),
+        skyGlow: lerpRgb(a.skyGlow, b.skyGlow, t),
+        waterTop: lerpRgb(a.waterTop, b.waterTop, t),
+        waterMid: lerpRgb(a.waterMid, b.waterMid, t),
+        waterDeep: lerpRgb(a.waterDeep, b.waterDeep, t),
+        hillFar: lerpRgb(a.hillFar, b.hillFar, t),
+        hillNear: lerpRgb(a.hillNear, b.hillNear, t),
+        moonColor: lerpRgb(a.moonColor, b.moonColor, t),
+        mistAlpha: lerp(a.mistAlpha, b.mistAlpha, t),
+        starAlpha: lerp(a.starAlpha, b.starAlpha, t),
+        rainCount: lerp(a.rainCount, b.rainCount, t),
+        fireflyCount: lerp(a.fireflyCount, b.fireflyCount, t),
+        lighthouseAlpha: lerp(a.lighthouseAlpha, b.lighthouseAlpha, t),
+        moonAlpha: lerp(a.moonAlpha, b.moonAlpha, t),
+        villageGlow: lerp(a.villageGlow, b.villageGlow, t)
+      };
+    }
+
+    _initStaticScenery() {
+      let seed = 4219;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      // Stars across upper twilight sky
+      this.stars = Array.from({ length: 84 }, () => ({
+        nx: rand(),
+        ny: rand() * 0.41,
+        r: 0.6 + rand() * 1.2,
+        phase: rand() * Math.PI * 2,
+        speed: 0.35 + rand() * 0.85,
+        warm: rand() > 0.6
+      }));
+
+      // Layered drifting clouds
+      this.clouds = Array.from({ length: 6 }, (_, i) => ({
+        nx: rand(),
+        ny: 0.09 + i * 0.052 + rand() * 0.028,
+        w: 0.22 + rand() * 0.24,
+        h: 0.024 + rand() * 0.026,
+        speed: 0.0018 + rand() * 0.0022,
+        alpha: 0.045 + rand() * 0.045
+      }));
+
+      // Distant coastal city skyline:
+      // Main waterfront skyline along left-to-center bay + smaller coastal town along far right bay
+      const skylineSpecs = [
+        // Left harbor district (rising organically toward mid-left)
+        { nx: 0.012, nw: 0.022, nh: 0.032, spire: false },
+        { nx: 0.033, nw: 0.018, nh: 0.048, spire: false },
+        { nx: 0.050, nw: 0.026, nh: 0.038, spire: false },
+        { nx: 0.075, nw: 0.021, nh: 0.068, spire: true },
+        { nx: 0.095, nw: 0.019, nh: 0.052, spire: false },
+        { nx: 0.113, nw: 0.024, nh: 0.086, spire: true },
+        { nx: 0.136, nw: 0.018, nh: 0.060, spire: false },
+        { nx: 0.153, nw: 0.025, nh: 0.075, spire: false },
+        { nx: 0.177, nw: 0.020, nh: 0.046, spire: false },
+        { nx: 0.196, nw: 0.023, nh: 0.062, spire: false },
+        { nx: 0.218, nw: 0.017, nh: 0.039, spire: false },
+        { nx: 0.234, nw: 0.022, nh: 0.049, spire: false },
+        { nx: 0.255, nw: 0.018, nh: 0.031, spire: false },
+        { nx: 0.272, nw: 0.020, nh: 0.024, spire: false },
+        { nx: 0.292, nw: 0.016, nh: 0.019, spire: false },
+        // Distant right-bay coastal town past the lighthouse
+        { nx: 0.822, nw: 0.018, nh: 0.024, spire: false },
+        { nx: 0.840, nw: 0.021, nh: 0.035, spire: false },
+        { nx: 0.860, nw: 0.019, nh: 0.044, spire: true },
+        { nx: 0.879, nw: 0.023, nh: 0.031, spire: false },
+        { nx: 0.902, nw: 0.020, nh: 0.048, spire: false },
+        { nx: 0.922, nw: 0.024, nh: 0.036, spire: false },
+        { nx: 0.946, nw: 0.020, nh: 0.028, spire: false },
+        { nx: 0.966, nw: 0.022, nh: 0.022, spire: false }
+      ];
+
+      const windowPalettes = [
+        "255, 224, 162", // warm apartment tungsten
+        "248, 200, 126", // amber gold
+        "255, 240, 208", // pale ivory lamp
+        "238, 176, 118", // soft sunset ochre
+        "198, 224, 240"  // occasional cool pale office window
+      ];
+
+      this.cityBuildings = skylineSpecs.map((b, idx) => {
+        const cols = Math.max(2, Math.round(b.nw * 200));
+        const rows = Math.max(3, Math.round(b.nh * 175));
+        const windows = [];
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            // Keep realistic lit occupancy (~38% lit) with varied warm tones
+            if (rand() < 0.38) {
+              const colorIdx = rand() < 0.08 ? 4 : Math.floor(rand() * 4);
+              windows.push({
+                fx: (c + 0.5) / cols,
+                fy: (r + 0.45) / rows,
+                color: windowPalettes[colorIdx],
+                brightness: 0.52 + rand() * 0.48,
+                twinklePhase: rand() * Math.PI * 2,
+                twinkleSpeed: 0.35 + rand() * 0.75
+              });
+            }
+          }
+        }
+
+        return {
+          ...b,
+          shadeOffset: (idx % 3) * 0.07,
+          beaconPhase: rand() * Math.PI * 2,
+          windows
+        };
+      });
+
+      // Waterfront promenade streetlamps along both bay shorelines
+      this.promenadeLights = [];
+      for (let x = 0.02; x <= 0.31; x += 0.018) {
+        this.promenadeLights.push({
+          nx: x + (rand() - 0.5) * 0.004,
+          color: rand() > 0.25 ? "248, 198, 116" : "255, 232, 184",
+          phase: rand() * Math.PI * 2,
+          strength: 0.65 + rand() * 0.35
+        });
+      }
+      for (let x = 0.815; x <= 0.98; x += 0.021) {
+        this.promenadeLights.push({
+          nx: x + (rand() - 0.5) * 0.004,
+          color: rand() > 0.25 ? "248, 198, 116" : "255, 232, 184",
+          phase: rand() * Math.PI * 2,
+          strength: 0.6 + rand() * 0.35
+        });
+      }
+
+      // Raindrop pool
+      this.raindrops = Array.from({ length: 120 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        len: 12 + Math.random() * 18,
+        speed: 0.72 + Math.random() * 0.45,
+        alpha: 0.14 + Math.random() * 0.2
+      }));
+
+      // Gentle coastal fireflies near pier edges
+      this.fireflies = Array.from({ length: 12 }, (_, i) => ({
+        nx: i % 2 === 0 ? 0.04 + Math.random() * 0.2 : 0.76 + Math.random() * 0.2,
+        ny: 0.62 + Math.random() * 0.3,
+        phase: Math.random() * Math.PI * 2,
+        driftX: (Math.random() - 0.5) * 0.01,
+        driftY: (Math.random() - 0.5) * 0.008
+      }));
+    }
+
+    resize() {
+      this.width = window.innerWidth;
+      this.height = window.innerHeight;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.canvas.width = Math.round(this.width * this.dpr);
+      this.canvas.height = Math.round(this.height * this.dpr);
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+
+    getHorizonY() {
+      return this.height * 0.46;
+    }
+
+    setHighlightIds(idSetOrNull) {
+      this.highlightIds = idSetOrNull;
+    }
+
+    setCyclePhase(phaseIndex) {
+      const idx = ((phaseIndex % this.parsedAtmos.length) + this.parsedAtmos.length) % this.parsedAtmos.length;
+      this.cycleClock = idx * this.cyclePhaseDuration;
+      this._updateAtmosphereCycle(0);
+    }
+
+    setBreathState(active, phase = 0) {
+      this.breathActive = active;
+      this.breathPhase = phase;
+    }
+
+    setLanterns(lanternDataList) {
+      const existingMap = new Map(this.lanterns.map((l) => [l.id, l]));
+      const nextList = [];
+
+      lanternDataList.forEach((data, idx) => {
+        const prev = existingMap.get(data.id);
+        if (prev) {
+          prev.data = data;
+          prev.pigment = pigmentById(data.pigment);
+          nextList.push(prev);
+        } else {
+          nextList.push(this._createLanternNode(data, idx, lanternDataList.length, false));
+        }
+      });
+
+      this.lanterns = nextList;
+    }
+
+    launchLantern(data) {
+      const node = this._createLanternNode(data, 0, 1, true);
+      this.lanterns = this.lanterns.filter((l) => l.id !== data.id);
+      this.lanterns.push(node);
+
+      const px = node.nx * this.width;
+      const py = node.ny * this.height;
+      this.spawnRipple(px, py, { color: node.pigment.reflection, maxRadius: 96, strength: 1.1 });
+      setTimeout(() => {
+        this.spawnRipple(px, py - 4, { color: node.pigment.reflection, maxRadius: 68, strength: 0.7 });
+      }, 280);
+
+      return node;
+    }
+
+    beginReleaseLantern(lanternId) {
+      const node = this.lanterns.find((l) => l.id === lanternId);
+      if (!node) return;
+      node.releasing = true;
+      node.releaseProgress = 0;
+      node.vx = (0.58 - node.nx) * 0.015;
+      node.vy = -0.018;
+      this.spawnRipple(node.nx * this.width, node.ny * this.height, {
+        color: node.pigment.reflection,
+        maxRadius: 85,
+        strength: 0.9
+      });
+    }
+
+    focusLantern(lanternId) {
+      const node = this.lanterns.find((l) => l.id === lanternId);
+      if (!node) return null;
+      node.warmBoost = 1.1;
+      if (node.nx < 0.16) node.vx += 0.02;
+      if (node.nx > 0.84) node.vx -= 0.02;
+      this.spawnRipple(node.nx * this.width, node.ny * this.height, {
+        color: node.pigment.reflection,
+        maxRadius: 112,
+        strength: 1.15
+      });
+      return node;
+    }
+
+    sendWitnessLight(lanternId) {
+      const node = this.lanterns.find((l) => l.id === lanternId);
+      if (!node) return;
+      this.witnessWaves.push({
+        startX: this.width * 0.5,
+        startY: this.height * 0.96,
+        targetId: lanternId,
+        progress: 0,
+        color: node.pigment.reflection
+      });
+    }
+
+    _createLanternNode(data, index, total, justLaunched) {
+      const pigment = pigmentById(data.pigment);
+      const isLetGo = data.ritual === "letgo";
+      let nx;
+      let ny;
+
+      if (justLaunched) {
+        nx = 0.44 + Math.random() * 0.12;
+        ny = 0.83;
+      } else if (data.isCompanion) {
+        const band = (index + 0.5) / Math.max(total, 1);
+        nx = clamp(0.11 + band * 0.78 + (Math.random() - 0.5) * 0.08, 0.08, 0.92);
+        ny = 0.54 + (index % 3) * 0.082 + Math.random() * 0.045;
+      } else {
+        const spread = (index + 0.5) / Math.max(total, 1);
+        nx = clamp(0.18 + spread * 0.64 + (Math.random() - 0.5) * 0.1, 0.12, 0.88);
+        ny = data.ritual === "keep"
+          ? 0.64 + Math.random() * 0.15
+          : 0.57 + Math.random() * 0.14;
+      }
+
+      return {
+        id: data.id,
+        data,
+        pigment,
+        nx,
+        ny,
+        vx: (Math.random() - 0.5) * 0.004,
+        vy: justLaunched ? -0.036 : (Math.random() - 0.5) * 0.0018,
+        bobPhase: Math.random() * Math.PI * 2,
+        flickerSeed: Math.random() * 100,
+        scaleOffset: 0.94 + Math.random() * 0.14,
+        enterProgress: justLaunched ? 0 : 1,
+        warmBoost: justLaunched ? 1.0 : 0,
+        releasing: isLetGo && justLaunched,
+        releaseProgress: 0,
+        opacity: justLaunched ? 0.15 : 1
+      };
+    }
+
+    spawnRipple(x, y, opts = {}) {
+      const horizonY = this.getHorizonY();
+      if (y < horizonY + 4) return;
+      const depth = clamp((y - horizonY) / (this.height - horizonY), 0.05, 1);
+      this.ripples.push({
+        x,
+        y,
+        radius: 3,
+        maxRadius: (opts.maxRadius || 76) * (0.45 + depth * 0.7),
+        alpha: (opts.strength || 0.75) * 0.55,
+        color: opts.color || "196, 218, 232",
+        depth,
+        speed: (opts.speed || 46) * (0.55 + depth * 0.6)
+      });
+
+      if (opts.nudge) {
+        const pushRange = 135;
+        for (const l of this.lanterns) {
+          if (l === this.draggedLantern) continue;
+          const lx = l.nx * this.width;
+          const ly = l.ny * this.height;
+          const dx = lx - x;
+          const dy = ly - y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 6 && dist < pushRange) {
+            const force = (1 - dist / pushRange) * 0.012;
+            l.vx += (dx / dist) * force;
+            l.vy += (dy / dist) * force * 0.45;
+          }
+        }
+      }
+    }
+
+    _spawnReleaseEmbers(x, y, pigment) {
+      for (let i = 0; i < 20; i++) {
+        this.embers.push({
+          x: x + (Math.random() - 0.5) * 14,
+          y: y + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -(16 + Math.random() * 34),
+          life: 1,
+          decay: 0.28 + Math.random() * 0.32,
+          r: 1.1 + Math.random() * 1.9,
+          color: pigment.reflection
+        });
+      }
+    }
+
+    _hitTestLantern(clientX, clientY) {
+      const sorted = [...this.lanterns].sort((a, b) => b.ny - a.ny);
+      const horizonY = this.getHorizonY();
+      for (const l of sorted) {
+        if (l.opacity < 0.2) continue;
+        const x = l.nx * this.width;
+        const y = l.ny * this.height;
+        const depth = clamp((y - horizonY) / (this.height - horizonY), 0.08, 1);
+        const radius = Math.max(26, (14 + depth * 22) * l.scaleOffset);
+        if (Math.hypot(clientX - x, clientY - (y - radius * 0.35)) <= radius) {
+          return l;
+        }
+      }
+      return null;
+    }
+
+    _bindEvents() {
+      const getPos = (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top
+        };
+      };
+
+      this.canvas.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 && e.pointerType === "mouse") return;
+        const pos = getPos(e);
+        this.pointerDownPos = pos;
+        this.pointerMoved = false;
+
+        const hit = this._hitTestLantern(pos.x, pos.y);
+        if (hit) {
+          this.draggedLantern = hit;
+          this.canvas.classList.add("is-dragging-lantern");
+          this.canvas.setPointerCapture(e.pointerId);
+        } else if (pos.y > this.getHorizonY() + 8) {
+          this.spawnRipple(pos.x, pos.y, { maxRadius: 88, strength: 0.9, nudge: true });
+          if (this.callbacks.onWaterTouch) {
+            this.callbacks.onWaterTouch(clamp(pos.x / this.width, 0, 1));
+          }
+        }
+      });
+
+      this.canvas.addEventListener("pointermove", (e) => {
+        const pos = getPos(e);
+        const now = performance.now();
+
+        if (this.draggedLantern) {
+          const dist = this.pointerDownPos
+            ? Math.hypot(pos.x - this.pointerDownPos.x, pos.y - this.pointerDownPos.y)
+            : 0;
+          if (dist > 6) this.pointerMoved = true;
+
+          const horizonY = this.getHorizonY();
+          const targetNx = clamp(pos.x / this.width, 0.05, 0.95);
+          const targetNy = clamp(pos.y / this.height, (horizonY + 26) / this.height, 0.89);
+
+          this.draggedLantern.vx = (targetNx - this.draggedLantern.nx) * 0.35;
+          this.draggedLantern.vy = (targetNy - this.draggedLantern.ny) * 0.35;
+          this.draggedLantern.nx = targetNx;
+          this.draggedLantern.ny = targetNy;
+
+          if (now - this.lastTrailTime > 110) {
+            this.lastTrailTime = now;
+            this.spawnRipple(pos.x, pos.y + 8, {
+              color: this.draggedLantern.pigment.reflection,
+              maxRadius: 46,
+              strength: 0.55
+            });
+          }
+          return;
+        }
+
+        if (e.buttons === 1 && pos.y > this.getHorizonY() + 8 && now - this.lastTrailTime > 95) {
+          this.lastTrailTime = now;
+          this.spawnRipple(pos.x, pos.y, { maxRadius: 56, strength: 0.5, nudge: true });
+        }
+
+        const hit = this._hitTestLantern(pos.x, pos.y);
+        if (hit !== this.hoveredLantern) {
+          this.hoveredLantern = hit;
+          this.canvas.classList.toggle("is-hovering-lantern", Boolean(hit));
+          if (this.callbacks.onLanternHover) {
+            this.callbacks.onLanternHover(hit ? hit.data : null, e.clientX, e.clientY);
+          }
+        } else if (hit && this.callbacks.onLanternHover) {
+          this.callbacks.onLanternHover(hit.data, e.clientX, e.clientY);
+        }
+      });
+
+      const releasePointer = (e) => {
+        if (this.draggedLantern) {
+          const clicked = this.draggedLantern;
+          this.draggedLantern = null;
+          this.canvas.classList.remove("is-dragging-lantern");
+          try {
+            this.canvas.releasePointerCapture(e.pointerId);
+          } catch (_) {
+            // ignore
+          }
+          if (!this.pointerMoved && this.callbacks.onLanternClick) {
+            this.callbacks.onLanternClick(clicked.data);
+          }
+        }
+        this.pointerDownPos = null;
+      };
+
+      this.canvas.addEventListener("pointerup", releasePointer);
+      this.canvas.addEventListener("pointercancel", releasePointer);
+      this.canvas.addEventListener("pointerleave", () => {
+        if (!this.draggedLantern && this.hoveredLantern) {
+          this.hoveredLantern = null;
+          this.canvas.classList.remove("is-hovering-lantern");
+          if (this.callbacks.onLanternHover) {
+            this.callbacks.onLanternHover(null, 0, 0);
+          }
+        }
+      });
+
+      window.addEventListener("resize", () => this.resize());
+    }
+
+    start() {
+      if (this.rafId) return;
+      this.lastFrame = performance.now();
+      const loop = (now) => {
+        const dt = Math.max(0, Math.min((now - this.lastFrame) / 1000, 0.05));
+        this.lastFrame = now;
+        this.update(dt);
+        this.render();
+        this.rafId = requestAnimationFrame(loop);
+      };
+      this.rafId = requestAnimationFrame(loop);
+    }
+
+    _updateAtmosphereCycle(dt) {
+      const count = this.parsedAtmos.length;
+      const totalCycle = count * this.cyclePhaseDuration;
+      this.cycleClock = (((this.cycleClock + Math.max(0, dt)) % totalCycle) + totalCycle) % totalCycle;
+
+      const phaseFloat = this.cycleClock / this.cyclePhaseDuration;
+      const idxA = Math.floor(phaseFloat) % count;
+      const idxB = (idxA + 1) % count;
+      const within = phaseFloat - Math.floor(phaseFloat); // 0..1
+
+      // Hold the current mood cleanly for 66% of the phase, then crossfade seamlessly over the final 34%
+      const holdShare = 0.66;
+      const blendT = within <= holdShare ? 0 : smoothstep((within - holdShare) / (1 - holdShare));
+
+      this.currentAtmo = this._blendAtmos(this.parsedAtmos[idxA], this.parsedAtmos[idxB], blendT);
+
+      // Determine dominant mood for CSS attribute, tide whisper & rain audio
+      const dominantIdx = blendT > 0.52 ? idxB : idxA;
+      if (dominantIdx !== this.activeAtmoIndex) {
+        this.activeAtmoIndex = dominantIdx;
+        if (this.callbacks.onAtmosphereChange) {
+          this.callbacks.onAtmosphereChange(ATMOSPHERES[dominantIdx]);
+        }
+      }
+    }
+
+    update(dt) {
+      const motionScale = this.reducedMotion ? 0.25 : 1;
+      this.time += dt * motionScale;
+
+      // 1. Automatic continuous coastal cycle
+      this._updateAtmosphereCycle(dt);
+      const c = this.currentAtmo;
+
+      // 2. Clouds drift
+      for (const cl of this.clouds) {
+        cl.nx += cl.speed * dt * motionScale;
+        if (cl.nx > 1.25) cl.nx = -0.25;
+      }
+
+      // 3. Rain updates + raindrop ripples
+      const activeRain = Math.round(c.rainCount);
+      if (activeRain > 1 && !this.reducedMotion) {
+        const horizonY = this.getHorizonY();
+        for (let i = 0; i < activeRain; i++) {
+          const r = this.raindrops[i];
+          r.x -= dt * 0.08 * r.speed;
+          r.y += dt * 0.92 * r.speed;
+          if (r.y > 0.96 || r.x < -0.05) {
+            if (Math.random() < 0.24) {
+              const rx = Math.random() * this.width;
+              const ry = horizonY + 14 + Math.random() * (this.height - horizonY - 26);
+              this.spawnRipple(rx, ry, { maxRadius: 24, strength: 0.34, speed: 32 });
+            }
+            r.x = Math.random() * 1.15;
+            r.y = -0.05 - Math.random() * 0.2;
+          }
+        }
+      }
+
+      // 4. Fireflies drift
+      const activeFlies = Math.round(c.fireflyCount);
+      for (let i = 0; i < activeFlies; i++) {
+        const f = this.fireflies[i];
+        f.nx += (f.driftX + Math.sin(this.time * 0.7 + f.phase) * 0.004) * dt;
+        f.ny += (f.driftY + Math.cos(this.time * 0.55 + f.phase) * 0.004) * dt;
+        if (f.nx < 0.02 || f.nx > 0.98) f.driftX *= -1;
+        if (f.ny < 0.56 || f.ny > 0.93) f.driftY *= -1;
+      }
+
+      // 5. Ripples expand & fade
+      for (let i = this.ripples.length - 1; i >= 0; i--) {
+        const rp = this.ripples[i];
+        rp.radius += rp.speed * dt;
+        if (rp.radius / rp.maxRadius >= 1) this.ripples.splice(i, 1);
+      }
+
+      // 6. Witness light waves
+      for (let i = this.witnessWaves.length - 1; i >= 0; i--) {
+        const w = this.witnessWaves[i];
+        w.progress += dt * 0.72;
+        const target = this.lanterns.find((l) => l.id === w.targetId);
+        if (!target || w.progress >= 1) {
+          if (target) {
+            target.warmBoost = 1.25;
+            this.spawnRipple(target.nx * this.width, target.ny * this.height, {
+              color: target.pigment.reflection,
+              maxRadius: 118,
+              strength: 1.25,
+              speed: 42
+            });
+          }
+          this.witnessWaves.splice(i, 1);
+        }
+      }
+
+      // 7. Rising embers
+      for (let i = this.embers.length - 1; i >= 0; i--) {
+        const em = this.embers[i];
+        em.x += (em.vx + Math.sin(this.time * 2.4 + i) * 8) * dt;
+        em.y += em.vy * dt;
+        em.life -= em.decay * dt;
+        if (em.life <= 0) this.embers.splice(i, 1);
+      }
+
+      // 8. Buoyant Lantern Physics
+      const horizonNorm = (this.getHorizonY() + 18) / this.height;
+      for (let i = this.lanterns.length - 1; i >= 0; i--) {
+        const l = this.lanterns[i];
+        if (l.enterProgress < 1) {
+          l.enterProgress = Math.min(1, l.enterProgress + dt * 0.9);
+          l.opacity = lerp(0.15, 1, l.enterProgress);
+        }
+        if (l.warmBoost > 0) {
+          l.warmBoost = Math.max(0, l.warmBoost - dt * 0.36);
+        }
+
+        if (l === this.draggedLantern) continue;
+
+        if (l.releasing) {
+          l.releaseProgress += dt * 0.036;
+          l.vx += (0.59 - l.nx) * 0.008 * dt;
+          l.vy = lerp(l.vy, -0.0115, dt * 1.4);
+          l.nx += l.vx * dt;
+          l.ny += l.vy * dt;
+          l.vx *= Math.pow(0.88, dt);
+
+          const distToHorizon = (l.ny - horizonNorm) / 0.32;
+          if (distToHorizon < 0.25) {
+            l.opacity = Math.max(0, distToHorizon / 0.25);
+          }
+
+          if (l.ny <= horizonNorm + 0.018 || l.releaseProgress >= 1) {
+            this._spawnReleaseEmbers(l.nx * this.width, l.ny * this.height, l.pigment);
+            const finishedData = l.data;
+            this.lanterns.splice(i, 1);
+            if (this.callbacks.onLanternDissolved) {
+              this.callbacks.onLanternDissolved(finishedData);
+            }
+          }
+          continue;
+        }
+
+        const hoverSlow = l === this.hoveredLantern ? 0.25 : 1;
+        const tideX = Math.sin(this.time * 0.16 + l.bobPhase) * 0.0042 + 0.0009;
+        const tideY = Math.cos(this.time * 0.13 + l.bobPhase * 1.3) * 0.0016;
+
+        l.vx = lerp(l.vx, tideX, dt * 0.7);
+        l.vy = lerp(l.vy, tideY, dt * 0.9);
+        l.nx += l.vx * dt * hoverSlow * motionScale;
+        l.ny += l.vy * dt * hoverSlow * motionScale;
+
+        if (l.nx < 0.06) {
+          l.nx = 0.06;
+          l.vx = Math.abs(l.vx) + 0.004;
+        } else if (l.nx > 0.94) {
+          l.nx = 0.94;
+          l.vx = -Math.abs(l.vx) - 0.004;
+        }
+
+        const minY = horizonNorm + 0.04;
+        const maxY = 0.85;
+        if (l.ny < minY) {
+          l.ny = minY;
+          l.vy = Math.abs(l.vy) + 0.002;
+        } else if (l.ny > maxY) {
+          l.ny = maxY;
+          l.vy = -Math.abs(l.vy) - 0.002;
+        }
+
+        for (let j = i - 1; j >= 0; j--) {
+          const other = this.lanterns[j];
+          if (other.releasing) continue;
+          const dx = l.nx - other.nx;
+          const dy = (l.ny - other.ny) * 1.4;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 0.0001 && dist < 0.068) {
+            const push = (0.068 - dist) * 0.06 * dt;
+            l.nx += (dx / dist) * push;
+            other.nx -= (dx / dist) * push;
+          }
+        }
+      }
+    }
+
+    render() {
+      const ctx = this.ctx;
+      const w = this.width;
+      const h = this.height;
+      const horizonY = this.getHorizonY();
+      const a = this.currentAtmo;
+
+      // 1. Sky Gradient
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+      skyGrad.addColorStop(0, rgbStr(a.skyTop));
+      skyGrad.addColorStop(0.55, rgbStr(a.skyMid));
+      skyGrad.addColorStop(0.87, rgbStr(a.skyHorizon));
+      skyGrad.addColorStop(1, rgbStr(a.skyGlow));
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, horizonY + 2);
+
+      // 2. Stars
+      if (a.starAlpha > 0.02) {
+        for (const s of this.stars) {
+          const tw = 0.55 + 0.45 * Math.sin(this.time * s.speed + s.phase);
+          const alpha = a.starAlpha * tw * (1 - s.ny / 0.48);
+          if (alpha <= 0.01) continue;
+          ctx.fillStyle = s.warm
+            ? `rgba(255, 240, 210, ${alpha.toFixed(3)})`
+            : `rgba(215, 232, 248, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(s.nx * w, s.ny * h, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. True Geometric Crescent Moon
+      const moonX = w < 640 ? w * 0.84 : w * 0.165;
+      const moonY = horizonY * (w < 640 ? 0.65 : 0.34);
+      if (a.moonAlpha > 0.03) {
+        const halo = ctx.createRadialGradient(moonX, moonY, 4, moonX, moonY, 118);
+        halo.addColorStop(0, rgbStr(a.moonColor, a.moonAlpha * 0.28));
+        halo.addColorStop(0.38, rgbStr(a.moonColor, a.moonAlpha * 0.08));
+        halo.addColorStop(1, rgbStr(a.moonColor, 0));
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 118, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (!this._moonCanvas) {
+          this._moonCanvas = document.createElement("canvas");
+          this._moonCanvas.width = 64;
+          this._moonCanvas.height = 64;
+        }
+        const mCtx = this._moonCanvas.getContext("2d");
+        mCtx.clearRect(0, 0, 64, 64);
+        mCtx.globalCompositeOperation = "source-over";
+        mCtx.fillStyle = rgbStr(a.moonColor);
+        mCtx.beginPath();
+        mCtx.arc(32, 32, 13, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.globalCompositeOperation = "destination-out";
+        mCtx.beginPath();
+        mCtx.arc(38, 28.5, 11.6, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.globalCompositeOperation = "source-over";
+
+        ctx.save();
+        ctx.globalAlpha = a.moonAlpha * 0.94;
+        ctx.drawImage(this._moonCanvas, moonX - 32, moonY - 32);
+        ctx.restore();
+      }
+
+      // 4. Soft Drifting Clouds
+      for (const cl of this.clouds) {
+        const cx = cl.nx * w;
+        const cy = cl.ny * h;
+        const cw = cl.w * w;
+        const ch = cl.h * h;
+        const g = ctx.createRadialGradient(cx, cy, cw * 0.05, cx, cy, cw * 0.5);
+        g.addColorStop(0, rgbStr(a.skyGlow, cl.alpha * 1.4));
+        g.addColorStop(1, rgbStr(a.skyGlow, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, cw * 0.5, ch, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 5. Distant Headlands, Glowing Coastal City Skyline & Lighthouse
+      this._drawHeadlandsAndCity(ctx, w, h, horizonY, a);
+
+      // 6. Water Plane
+      const waterGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+      waterGrad.addColorStop(0, rgbStr(a.waterTop));
+      waterGrad.addColorStop(0.45, rgbStr(a.waterMid));
+      waterGrad.addColorStop(1, rgbStr(a.waterDeep));
+      ctx.fillStyle = waterGrad;
+      ctx.fillRect(0, horizonY, w, h - horizonY);
+
+      // Horizon sheen on upper water
+      const sheenGrad = ctx.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.34);
+      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.22));
+      sheenGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(0, horizonY, w, (h - horizonY) * 0.34);
+
+      // Organic moonlight shimmer glints on water
+      if (a.moonAlpha > 0.08) {
+        ctx.save();
+        ctx.lineCap = "round";
+        for (let i = 0; i < 28; i++) {
+          const f = i / 28;
+          const ry = horizonY + 10 + Math.pow(f, 1.55) * (h - horizonY - 48);
+          const sway = Math.sin(this.time * 0.72 + i * 1.15) * (5 + f * 16) + Math.cos(i * 2.7) * (3 + f * 9);
+          const segW = (10 + f * 48) * (0.45 + 0.55 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
+          const glintAlpha = a.moonAlpha * (0.11 - f * 0.085) * (0.55 + 0.45 * Math.sin(this.time * 1.3 + i * 2.1));
+          if (glintAlpha <= 0.006) continue;
+
+          const lx = moonX + sway - segW * 0.5;
+          const rx = moonX + sway + segW * 0.5;
+          const g = ctx.createLinearGradient(lx, ry, rx, ry);
+          g.addColorStop(0, rgbStr(a.moonColor, 0));
+          g.addColorStop(0.5, rgbStr(a.moonColor, glintAlpha));
+          g.addColorStop(1, rgbStr(a.moonColor, 0));
+          ctx.strokeStyle = g;
+          ctx.lineWidth = 1.2 + f * 1.2;
+          ctx.beginPath();
+          ctx.moveTo(lx, ry);
+          ctx.lineTo(rx, ry);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Shimmering City Lights Water Reflections beneath distant skyline
+      this._drawCityWaterReflections(ctx, w, h, horizonY, a);
+
+      // Gentle horizontal water glints
+      ctx.save();
+      ctx.strokeStyle = rgbStr(a.skyGlow, 0.085);
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 16; i++) {
+        const f = (i + 0.5) / 16;
+        const y = horizonY + 12 + Math.pow(f, 1.35) * (h - horizonY - 22);
+        const offset = ((this.time * (4 + f * 8) + i * 97) % (w + 180)) - 90;
+        const len = 36 + f * 74;
+        ctx.beginPath();
+        ctx.moveTo(offset, y);
+        ctx.lineTo(offset + len, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 7. Physical Ripples
+      for (const rp of this.ripples) {
+        const pct = rp.radius / rp.maxRadius;
+        const fade = (1 - pct) * (1 - pct) * rp.alpha;
+        if (fade <= 0.004) continue;
+        const rx = rp.radius;
+        const ry = rp.radius * (0.2 + rp.depth * 0.22);
+        ctx.strokeStyle = `rgba(${rp.color}, ${fade.toFixed(3)})`;
+        ctx.lineWidth = 1 + rp.depth * 0.6;
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 8. Witness Light Waves
+      for (const wave of this.witnessWaves) {
+        const target = this.lanterns.find((l) => l.id === wave.targetId);
+        if (!target) continue;
+        const tx = target.nx * w;
+        const ty = target.ny * h;
+        const eased = 1 - Math.pow(1 - wave.progress, 2.2);
+        const cx = lerp(wave.startX, tx, eased);
+        const cy = lerp(wave.startY, ty, eased);
+        const r = 14 + (1 - wave.progress) * 28;
+        const alpha = Math.sin(wave.progress * Math.PI) * 0.72;
+
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2);
+        g.addColorStop(0, `rgba(${wave.color}, ${(alpha * 0.85).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${wave.color}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r * 2.1, r * 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 9. Low Coastal Mist Band along Horizon
+      if (a.mistAlpha > 0.02) {
+        const mistGrad = ctx.createLinearGradient(0, horizonY - 48, 0, horizonY + 64);
+        mistGrad.addColorStop(0, rgbStr(a.skyGlow, 0));
+        mistGrad.addColorStop(0.5, rgbStr(lerpRgb(a.skyHorizon, a.moonColor, 0.35), a.mistAlpha * 0.55));
+        mistGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
+        ctx.fillStyle = mistGrad;
+        ctx.fillRect(0, horizonY - 48, w, 112);
+      }
+
+      // 10. Depth-Sorted Floating Lanterns
+      const sortedLanterns = [...this.lanterns].sort((aNode, bNode) => aNode.ny - bNode.ny);
+      for (const lantern of sortedLanterns) {
+        this._drawLantern(ctx, lantern, horizonY);
+      }
+
+      // 11. Rising Release Embers
+      for (const em of this.embers) {
+        ctx.fillStyle = `rgba(${em.color}, ${(em.life * 0.9).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, em.r * em.life, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 12. Soft Rain Streaks
+      const activeRain = Math.round(a.rainCount);
+      if (activeRain > 1) {
+        ctx.save();
+        ctx.lineCap = "round";
+        for (let i = 0; i < activeRain; i++) {
+          const r = this.raindrops[i];
+          const rx = r.x * w;
+          const ry = r.y * h;
+          ctx.strokeStyle = `rgba(210, 226, 238, ${(r.alpha * Math.min(1, a.rainCount / 60)).toFixed(3)})`;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - r.len * 0.16, ry + r.len);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 13. Subtle Pier Pilings & Reeds Framing Foreground Corners
+      this._drawPierFraming(ctx, w, h, a);
+
+      // 14. Coastal Fireflies
+      const activeFlies = Math.round(a.fireflyCount);
+      if (activeFlies > 0) {
+        for (let i = 0; i < activeFlies; i++) {
+          const f = this.fireflies[i];
+          const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(this.time * 1.45 + f.phase), 2);
+          const fx = f.nx * w;
+          const fy = f.ny * h;
+          const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, 11);
+          g.addColorStop(0, `rgba(255, 226, 146, ${(pulse * 0.82).toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(242, 184, 82, ${(pulse * 0.28).toFixed(3)})`);
+          g.addColorStop(1, "rgba(242, 184, 82, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    _drawHeadlandsAndCity(ctx, w, h, horizonY, a) {
+      // Soft warm urban nightglow dome rising behind left city skyline & right town
+      if (a.villageGlow > 0.08) {
+        const leftGlow = ctx.createRadialGradient(
+          w * 0.145,
+          horizonY - h * 0.01,
+          8,
+          w * 0.145,
+          horizonY - h * 0.01,
+          w * 0.24
+        );
+        leftGlow.addColorStop(0, `rgba(242, 178, 102, ${(a.villageGlow * 0.22).toFixed(3)})`);
+        leftGlow.addColorStop(0.48, `rgba(218, 142, 92, ${(a.villageGlow * 0.08).toFixed(3)})`);
+        leftGlow.addColorStop(1, "rgba(218, 142, 92, 0)");
+        ctx.fillStyle = leftGlow;
+        ctx.fillRect(0, horizonY - h * 0.25, w * 0.45, h * 0.26);
+
+        const rightGlow = ctx.createRadialGradient(
+          w * 0.9,
+          horizonY - h * 0.01,
+          6,
+          w * 0.9,
+          horizonY - h * 0.01,
+          w * 0.14
+        );
+        rightGlow.addColorStop(0, `rgba(240, 176, 106, ${(a.villageGlow * 0.15).toFixed(3)})`);
+        rightGlow.addColorStop(1, "rgba(240, 176, 106, 0)");
+        ctx.fillStyle = rightGlow;
+        ctx.fillRect(w * 0.72, horizonY - h * 0.18, w * 0.28, h * 0.19);
+      }
+
+      // Far coastal mountain ridge behind city
+      ctx.fillStyle = rgbStr(a.hillFar);
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + 1);
+      ctx.lineTo(0, horizonY - h * 0.095);
+      ctx.bezierCurveTo(w * 0.11, horizonY - h * 0.132, w * 0.24, horizonY - h * 0.052, w * 0.36, horizonY - h * 0.016);
+      ctx.bezierCurveTo(w * 0.43, horizonY - h * 0.002, w * 0.48, horizonY, w * 0.53, horizonY + 1);
+      ctx.lineTo(w * 0.67, horizonY + 1);
+      ctx.bezierCurveTo(w * 0.75, horizonY - h * 0.044, w * 0.88, horizonY - h * 0.105, w, horizonY - h * 0.068);
+      ctx.lineTo(w, horizonY + 1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Distant City Skyline Silhouettes + Lit Windows
+      const baseCityColor = lerpRgb(a.hillNear, a.hillFar, 0.35);
+      for (const b of this.cityBuildings) {
+        const bx = b.nx * w;
+        const bw = Math.max(7, b.nw * w);
+        const bh = Math.max(12, b.nh * h);
+        const by = horizonY - bh + 2;
+
+        ctx.fillStyle = rgbStr(lerpRgb(baseCityColor, [7, 13, 20], b.shadeOffset));
+        ctx.fillRect(bx, by, bw, bh);
+
+        // Optional subtle rooftop antenna & gentle red harbor beacon on tallest towers
+        if (b.spire) {
+          const sx = bx + bw * 0.5;
+          ctx.strokeStyle = rgbStr(a.hillNear, 0.85);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(sx, by);
+          ctx.lineTo(sx, by - 9);
+          ctx.stroke();
+
+          if (a.villageGlow > 0.12) {
+            const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(this.time * 1.4 + b.beaconPhase), 3);
+            ctx.fillStyle = `rgba(235, 112, 92, ${(a.villageGlow * blink * 0.85).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(sx, by - 9.5, 1.35, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Tiny glowing apartment & office windows
+        if (a.villageGlow > 0.06) {
+          const winW = Math.max(1.2, Math.min(2.4, bw * 0.14));
+          const winH = Math.max(1.3, Math.min(2.6, bh * 0.045));
+          for (const win of b.windows) {
+            const flick = 0.78 + 0.22 * Math.sin(this.time * win.twinkleSpeed + win.twinklePhase);
+            const alpha = a.villageGlow * win.brightness * flick * 0.92;
+            const wx = bx + 2 + win.fx * Math.max(2, bw - 4) - winW * 0.5;
+            const wy = by + 3 + win.fy * Math.max(4, bh - 7) - winH * 0.5;
+            ctx.fillStyle = `rgba(${win.color}, ${alpha.toFixed(3)})`;
+            ctx.fillRect(wx, wy, winW, winH);
+          }
+        }
+      }
+
+      // Near coastal headland lip along shoreline
+      ctx.fillStyle = rgbStr(a.hillNear);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.71, horizonY + 2);
+      ctx.bezierCurveTo(w * 0.78, horizonY - h * 0.036, w * 0.85, horizonY - h * 0.025, w * 0.91, horizonY + 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Waterfront Promenade Streetlamps ribbon
+      if (a.villageGlow > 0.06) {
+        for (const lamp of this.promenadeLights) {
+          const lx = lamp.nx * w;
+          const ly = horizonY - 2.2;
+          const flick = 0.82 + 0.18 * Math.sin(this.time * 1.1 + lamp.phase);
+          const alpha = a.villageGlow * lamp.strength * flick;
+
+          const halo = ctx.createRadialGradient(lx, ly, 0.3, lx, ly, 6.5);
+          halo.addColorStop(0, `rgba(${lamp.color}, ${(alpha * 0.85).toFixed(3)})`);
+          halo.addColorStop(1, `rgba(${lamp.color}, 0)`);
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = `rgba(255, 245, 220, ${(alpha * 0.95).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(lx, ly, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Headland Lighthouse on right promontory
+      const lhX = w * 0.775;
+      const lhBaseY = horizonY - h * 0.024;
+      const lhH = Math.max(18, h * 0.034);
+      const lhTopY = lhBaseY - lhH;
+
+      const sweepPhase = this.breathActive
+        ? this.breathPhase
+        : 0.5 + 0.5 * Math.sin(this.time * 0.42);
+      const beamAlpha = a.lighthouseAlpha * (0.45 + 0.55 * sweepPhase);
+
+      if (beamAlpha > 0.02) {
+        ctx.save();
+        const beamLen = w * 0.34;
+        const spread = h * 0.072;
+        const gradLeft = ctx.createLinearGradient(lhX, lhTopY, lhX - beamLen, lhTopY - spread * 0.3);
+        gradLeft.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.72).toFixed(3)})`);
+        gradLeft.addColorStop(0.55, `rgba(245, 212, 146, ${(beamAlpha * 0.18).toFixed(3)})`);
+        gradLeft.addColorStop(1, "rgba(245, 212, 146, 0)");
+
+        ctx.fillStyle = gradLeft;
+        ctx.beginPath();
+        ctx.moveTo(lhX, lhTopY);
+        ctx.lineTo(lhX - beamLen, lhTopY - spread);
+        ctx.lineTo(lhX - beamLen, lhTopY + spread * 0.45);
+        ctx.closePath();
+        ctx.fill();
+
+        const gradRight = ctx.createLinearGradient(lhX, lhTopY, lhX + beamLen * 0.45, lhTopY - spread * 0.2);
+        gradRight.addColorStop(0, `rgba(255, 232, 178, ${(beamAlpha * 0.42).toFixed(3)})`);
+        gradRight.addColorStop(1, "rgba(245, 212, 146, 0)");
+        ctx.fillStyle = gradRight;
+        ctx.beginPath();
+        ctx.moveTo(lhX, lhTopY);
+        ctx.lineTo(lhX + beamLen * 0.45, lhTopY - spread * 0.45);
+        ctx.lineTo(lhX + beamLen * 0.45, lhTopY + spread * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = rgbStr(a.hillNear);
+      ctx.beginPath();
+      ctx.moveTo(lhX - 3.6, lhBaseY + 3);
+      ctx.lineTo(lhX - 2.1, lhTopY);
+      ctx.lineTo(lhX + 2.1, lhTopY);
+      ctx.lineTo(lhX + 3.6, lhBaseY + 3);
+      ctx.closePath();
+      ctx.fill();
+
+      const beaconHalo = ctx.createRadialGradient(lhX, lhTopY, 0.5, lhX, lhTopY, 16);
+      beaconHalo.addColorStop(0, `rgba(255, 240, 198, ${(0.88 * (0.55 + 0.45 * sweepPhase)).toFixed(3)})`);
+      beaconHalo.addColorStop(0.35, `rgba(242, 186, 94, ${(0.32 * (0.55 + 0.45 * sweepPhase)).toFixed(3)})`);
+      beaconHalo.addColorStop(1, "rgba(242, 186, 94, 0)");
+      ctx.fillStyle = beaconHalo;
+      ctx.beginPath();
+      ctx.arc(lhX, lhTopY, 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    _drawCityWaterReflections(ctx, w, h, horizonY, a) {
+      if (a.villageGlow <= 0.05) return;
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Soft feathered elliptical warm glows beneath left city skyline & right town (no hard edges)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, horizonY, w, h - horizonY);
+      ctx.clip();
+
+      const drawShoreGlow = (cx, rx, ry, alpha) => {
+        ctx.save();
+        ctx.translate(cx, horizonY);
+        ctx.scale(1, ry / rx);
+        const g = ctx.createRadialGradient(0, 0, rx * 0.06, 0, 0, rx);
+        g.addColorStop(0, `rgba(242, 186, 110, ${alpha.toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(232, 168, 96, ${(alpha * 0.42).toFixed(3)})`);
+        g.addColorStop(1, "rgba(232, 168, 96, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawShoreGlow(w * 0.14, w * 0.24, h * 0.145, a.villageGlow * 0.2);
+      drawShoreGlow(w * 0.91, w * 0.15, h * 0.105, a.villageGlow * 0.15);
+      ctx.restore();
+
+      // Vertical dancing shimmer reflections of promenade & skyline lights
+      for (let i = 0; i < this.promenadeLights.length; i++) {
+        const lamp = this.promenadeLights[i];
+        const lx = lamp.nx * w;
+        const flick = 0.72 + 0.28 * Math.sin(this.time * 1.15 + lamp.phase);
+        const isTallDistrict = lamp.nx > 0.06 && lamp.nx < 0.22;
+        const depthSteps = isTallDistrict ? 9 : 6;
+        const maxLen = (isTallDistrict ? 62 : 34) * (h / 820);
+
+        for (let s = 0; s < depthSteps; s++) {
+          const sf = s / depthSteps;
+          const ry = horizonY + 4 + Math.pow(sf, 1.2) * maxLen;
+          const sway = Math.sin(this.time * 1.85 + s * 0.9 + lamp.phase) * (1.5 + sf * 4.2);
+          const sw = (2.8 + sf * 5.2) * (0.7 + 0.3 * Math.sin(this.time * 2.4 + s + i));
+          const segAlpha = a.villageGlow * lamp.strength * flick * (1 - sf) * (1 - sf) * 0.32;
+          if (segAlpha <= 0.008) continue;
+
+          ctx.strokeStyle = `rgba(${lamp.color}, ${segAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.2 + sf * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(lx + sway - sw * 0.5, ry);
+          ctx.lineTo(lx + sway + sw * 0.5, ry);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawLantern(ctx, l, horizonY) {
+      const w = this.width;
+      const h = this.height;
+      const depth = clamp((l.ny * h - horizonY) / (h - horizonY), 0.06, 1);
+      const scale = (0.42 + depth * 0.85) * l.scaleOffset;
+
+      const bobY = Math.sin(this.time * 1.35 + l.bobPhase) * (1.8 * scale);
+      const tilt = Math.sin(this.time * 0.95 + l.bobPhase * 1.4) * 0.045;
+      const launchLift = (1 - l.enterProgress) * -28;
+
+      const x = l.nx * w;
+      const y = l.ny * h + bobY + launchLift;
+
+      const flicker =
+        0.92 +
+        0.05 * Math.sin(this.time * 5.2 + l.flickerSeed) +
+        0.03 * Math.sin(this.time * 11.4 + l.flickerSeed * 1.7);
+
+      const isHovered = l === this.hoveredLantern;
+      const isSearchMatch = this.highlightIds ? this.highlightIds.has(l.id) : false;
+      const isDimmedBySearch = this.highlightIds ? !isSearchMatch : false;
+
+      const boost = 1 + l.warmBoost * 0.55 + (isHovered ? 0.25 : 0) + (isSearchMatch ? 0.42 : 0);
+      const alpha = l.opacity * (isDimmedBySearch ? 0.36 : 1);
+
+      const bodyW = 24 * scale;
+      const bodyH = 29 * scale;
+      const baseW = 28 * scale;
+      const baseH = 4.2 * scale;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // 1. Soft Shimmering Vertical Water Reflection
+      const reflLen = (44 + depth * 82) * scale * boost;
+      const softColumn = ctx.createLinearGradient(x, y + baseH * 0.6, x, y + baseH * 0.6 + reflLen);
+      softColumn.addColorStop(0, `rgba(${l.pigment.reflection}, ${(0.24 * flicker).toFixed(3)})`);
+      softColumn.addColorStop(0.5, `rgba(${l.pigment.reflection}, ${(0.08 * flicker).toFixed(3)})`);
+      softColumn.addColorStop(1, `rgba(${l.pigment.reflection}, 0)`);
+      ctx.fillStyle = softColumn;
+      ctx.beginPath();
+      ctx.ellipse(x, y + baseH + reflLen * 0.44, bodyW * 0.62, reflLen * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const bands = Math.max(9, Math.round(14 * scale));
+      ctx.lineCap = "round";
+      for (let b = 0; b < bands; b++) {
+        const bf = b / bands;
+        const ry = y + baseH * 0.9 + Math.pow(bf, 1.15) * reflLen;
+        const waveShift = Math.sin(this.time * 2.0 + b * 0.9 + l.bobPhase) * (1.8 + bf * 5.2) * scale;
+        const segW = bodyW * (0.94 - bf * 0.45) * (0.7 + 0.3 * Math.sin(this.time * 2.8 + b * 1.7));
+        const segAlpha = (1 - bf) * (1 - bf) * 0.32 * flicker * Math.min(1.4, boost);
+        const sx1 = x + waveShift - segW * 0.5;
+        const sx2 = x + waveShift + segW * 0.5;
+        const rg = ctx.createLinearGradient(sx1, ry, sx2, ry);
+        rg.addColorStop(0, `rgba(${l.pigment.reflection}, 0)`);
+        rg.addColorStop(0.5, `rgba(${l.pigment.reflection}, ${segAlpha.toFixed(3)})`);
+        rg.addColorStop(1, `rgba(${l.pigment.reflection}, 0)`);
+        ctx.strokeStyle = rg;
+        ctx.lineWidth = Math.max(1.2, (2.4 - bf * 0.9) * scale);
+        ctx.beginPath();
+        ctx.moveTo(sx1, ry);
+        ctx.lineTo(sx2, ry);
+        ctx.stroke();
+      }
+
+      // 2. Soft Ambient Glow Aura
+      const glowR = (38 + l.warmBoost * 24 + (isHovered ? 12 : 0) + (isSearchMatch ? 16 : 0)) * scale;
+      const aura = ctx.createRadialGradient(x, y - bodyH * 0.45, 2 * scale, x, y - bodyH * 0.45, glowR);
+      aura.addColorStop(0, `rgba(${l.pigment.glow}, ${(0.48 * flicker * Math.min(1.38, boost)).toFixed(3)})`);
+      aura.addColorStop(0.42, `rgba(${l.pigment.glow}, ${(0.16 * flicker).toFixed(3)})`);
+      aura.addColorStop(1, `rgba(${l.pigment.glow}, 0)`);
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(x, y - bodyH * 0.45, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3. Faint Water Contact Meniscus Ring
+      ctx.strokeStyle = `rgba(${l.pigment.reflection}, ${(0.18 * flicker).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(x, y + 1.5 * scale, baseW * 0.72, baseH * 0.9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 4. Tilted Lantern Craft
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+
+      if (isHovered || isSearchMatch) {
+        ctx.strokeStyle = isSearchMatch ? "rgba(255, 232, 168, 0.78)" : "rgba(255, 244, 214, 0.52)";
+        ctx.lineWidth = isSearchMatch ? 1.5 : 1.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 1.8 * scale, baseW * 1.04, baseH * 1.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Cedar raft tray
+      ctx.fillStyle = "#162028";
+      ctx.beginPath();
+      ctx.moveTo(-baseW * 0.52, -baseH * 0.35);
+      ctx.lineTo(baseW * 0.52, -baseH * 0.35);
+      ctx.lineTo(baseW * 0.44, baseH * 0.85);
+      ctx.lineTo(-baseW * 0.44, baseH * 0.85);
+      ctx.closePath();
+      ctx.fill();
+
+      // Paper lantern body
+      const topW = bodyW * 0.88;
+      const botW = bodyW;
+      const bodyGrad = ctx.createRadialGradient(
+        0,
+        -bodyH * 0.42,
+        1.5 * scale,
+        0,
+        -bodyH * 0.5,
+        bodyH * 0.78
+      );
+      bodyGrad.addColorStop(0, l.pigment.core);
+      bodyGrad.addColorStop(0.52, l.pigment.paper);
+      bodyGrad.addColorStop(1, l.pigment.paperEdge);
+
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(-botW * 0.48, -baseH * 0.25);
+      ctx.lineTo(-topW * 0.5, -bodyH);
+      ctx.lineTo(topW * 0.5, -bodyH);
+      ctx.lineTo(botW * 0.48, -baseH * 0.25);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner warm candle core
+      const flameGrad = ctx.createRadialGradient(
+        0,
+        -bodyH * 0.36,
+        0.5,
+        0,
+        -bodyH * 0.38,
+        bodyW * 0.44 * flicker
+      );
+      flameGrad.addColorStop(0, "rgba(255, 252, 236, 0.96)");
+      flameGrad.addColorStop(0.55, `rgba(${l.pigment.glow}, 0.42)`);
+      flameGrad.addColorStop(1, `rgba(${l.pigment.glow}, 0)`);
+      ctx.fillStyle = flameGrad;
+      ctx.beginPath();
+      ctx.arc(0, -bodyH * 0.38, bodyW * 0.44 * flicker, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fine vertical bamboo frame ribs
+      ctx.strokeStyle = "rgba(26, 31, 36, 0.32)";
+      ctx.lineWidth = Math.max(0.8, 1.05 * scale);
+      ctx.beginPath();
+      ctx.moveTo(-botW * 0.48, -baseH * 0.25);
+      ctx.lineTo(-topW * 0.5, -bodyH);
+      ctx.lineTo(topW * 0.5, -bodyH);
+      ctx.lineTo(botW * 0.48, -baseH * 0.25);
+      ctx.moveTo(-botW * 0.18, -baseH * 0.25);
+      ctx.lineTo(-topW * 0.19, -bodyH);
+      ctx.moveTo(botW * 0.18, -baseH * 0.25);
+      ctx.lineTo(topW * 0.19, -bodyH);
+      ctx.stroke();
+
+      if (!l.data.isCompanion) {
+        ctx.fillStyle = "rgba(255, 248, 224, 0.82)";
+        ctx.beginPath();
+        ctx.arc(0, -bodyH - 4.2 * scale, 1.6 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    _drawPierFraming(ctx, w, h, a) {
+      const woodColor = rgbStr(lerpRgb(a.waterDeep, [9, 14, 20], 0.65));
+      ctx.save();
+      ctx.fillStyle = woodColor;
+
+      const pW = clamp(w * 0.018, 12, 22);
+      ctx.fillRect(w * 0.025, h - 78, pW, 82);
+      ctx.fillRect(w * 0.025 + pW * 1.9, h - 46, pW * 0.75, 50);
+      ctx.fillRect(w - w * 0.025 - pW, h - 72, pW, 76);
+
+      ctx.strokeStyle = woodColor;
+      ctx.lineWidth = 1.6;
+      const sway = Math.sin(this.time * 0.8) * 5;
+      const reeds = [
+        [w * 0.014, 92, -6],
+        [w * 0.022, 114, 4],
+        [w * 0.058, 68, 7],
+        [w * 0.962, 86, -5],
+        [w * 0.981, 108, -9]
+      ];
+      for (const [rx, rh, lean] of reeds) {
+        ctx.beginPath();
+        ctx.moveTo(rx, h + 4);
+        ctx.quadraticCurveTo(rx + lean + sway * 0.4, h - rh * 0.55, rx + lean * 1.6 + sway, h - rh);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  window.Tidepost.HarborEngine = HarborEngine;
+})();

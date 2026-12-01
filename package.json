@@ -1,0 +1,12 @@
+{
+  "name": "tidepost",
+  "version": "1.0.0",
+  "description": "Tidepost — A quiet shared coastal harbor for unsaid feelings, small lights, and optional song dedications.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
