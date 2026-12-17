@@ -1397,15 +1397,103 @@ body.is-quiet-view .quiet-restore:hover {
   background: rgba(161, 64, 39, 0.72);
 }
 
+.clip-loading-note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ink-paper-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .clip-active-window {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(161, 64, 39, 0.13);
-  border-left: 2.5px solid var(--accent-persimmon);
-  border-right: 2.5px solid var(--accent-persimmon);
-  border-radius: 4px;
+  background: rgba(161, 64, 39, 0.16);
+  border-left: 3px solid var(--accent-persimmon);
+  border-right: 3px solid var(--accent-persimmon);
+  border-radius: 5px;
   pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 26px;
+}
+
+.clip-window-tag {
+  margin-top: 2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--accent-persimmon);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+}
+
+.clip-range-whole {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.clip-range-whole:active {
+  cursor: grabbing;
+}
+
+.clip-range-whole::-webkit-slider-thumb {
+  width: 22px;
+  height: 44px;
+  opacity: 0;
+}
+
+.clip-range-whole::-moz-range-thumb {
+  width: 22px;
+  height: 44px;
+  opacity: 0;
+}
+
+.clip-jump-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  margin-top: 0.48rem;
+}
+
+.clip-nudge-btn {
+  padding: 0.3rem 0.62rem;
+  border-radius: 6px;
+  border: 1px solid var(--rule-paper-strong);
+  background: rgba(255, 255, 255, 0.64);
+  color: var(--ink-paper);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--duration-fast) ease, background-color var(--duration-fast) ease;
+}
+
+.clip-nudge-btn:hover {
+  border-color: var(--accent-persimmon);
+  background: #fff;
+}
+
+.clip-jump-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-paper-muted);
+}
+
+.clip-jump-input {
+  width: 78px;
+  text-align: center;
+  padding: 0.28rem 0.45rem;
 }
 
 .clip-playhead {
