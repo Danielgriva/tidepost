@@ -330,12 +330,18 @@
   }
 
   function getWaterLanterns() {
-    const visible = state.publicLanterns.filter((l) => {
-      if (l.released) return false;
-      if (!state.showSeededCompany && l.isSeed) return false;
-      return true;
-    });
-    return visible.slice(0, MAX_WATER_LANTERNS).map(decorateForCanvas);
+    const community = [];
+    const quiet = [];
+    for (const l of state.publicLanterns) {
+      if (l.released) continue;
+      if (l.isSeed) {
+        if (state.showSeededCompany) quiet.push(decorateForCanvas(l));
+      } else {
+        community.push(decorateForCanvas(l));
+      }
+    }
+    // Always prioritize community lanterns ahead of Quiet Company; HarborEngine caps at 15 desktop / 8 mobile and cycles infinitely
+    return [...community, ...quiet];
   }
 
   function syncHarborWater() {
@@ -2492,6 +2498,7 @@
     dismissWhisper();
 
     state.activeReaderLantern = lantern;
+    harbor.setPinnedLanternId(lantern.id);
     const ritual = RITUALS[lantern.ritual] || RITUALS.keep;
     const pigment = pigmentById(lantern.pigment);
     const mine = isOwnedByMe(lantern.id);
@@ -2553,6 +2560,7 @@
 
   function closeReader() {
     stopAllReaderMusic();
+    harbor.setPinnedLanternId(null);
     els.readerBackdrop.classList.remove("is-open");
     els.readerBackdrop.setAttribute("aria-hidden", "true");
     syncHarborBackgroundMode();

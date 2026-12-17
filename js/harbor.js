@@ -116,6 +116,10 @@ window.Tidepost = window.Tidepost || {};
       this.witnessWaves = [];
       this.embers = [];
       this.lanterns = [];
+      this.lanternPool = [];
+      this.cycleCursor = 0;
+      this.cycleCooldown = 3.5;
+      this.pinnedLanternId = null;
 
       // Search highlight filter (Set of matching IDs or null)
       this.highlightIds = null;
@@ -589,6 +593,7 @@ window.Tidepost = window.Tidepost || {};
     }
 
     resize() {
+      const prevMax = this.getMaxVisibleLanterns();
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.isMobile =
@@ -601,6 +606,17 @@ window.Tidepost = window.Tidepost || {};
       this.canvas.height = Math.round(this.height * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this._backdropKey = "";
+      if (this.getMaxVisibleLanterns() !== prevMax && this.lanternPool.length > 0) {
+        this._reconcileVisibleCount();
+      }
+    }
+
+    getMaxVisibleLanterns() {
+      return this.isMobile ? 8 : 15;
+    }
+
+    setPinnedLanternId(lanternId) {
+      this.pinnedLanternId = lanternId || null;
     }
 
     getHorizonY() {
@@ -614,8 +630,19 @@ window.Tidepost = window.Tidepost || {};
     setSharedSpotlightId(lanternId) {
       this.sharedSpotlightId = lanternId || null;
       if (!lanternId) return;
-      const node = this.lanterns.find((l) => l.id === lanternId);
+      let node = this.lanterns.find((l) => l.id === lanternId);
+      if (!node) {
+        const pooled = this.lanternPool.find((d) => d.id === lanternId);
+        if (pooled) {
+          node = this._spawnCycledLantern(pooled, false);
+          this._trimToCap(lanternId);
+        }
+      }
       if (node) {
+        node.cycleExiting = false;
+        node.cycleExitProgress = 0;
+        node.opacity = 1;
+        node.dwellTime = -30;
         // Bring the receiver's shared lantern gracefully into foreground-center cove
         node.nx = 0.5;
         node.ny = 0.72;
@@ -649,28 +676,220 @@ window.Tidepost = window.Tidepost || {};
       this.breathPhase = phase;
     }
 
-    setLanterns(lanternDataList) {
-      const existingMap = new Map(this.lanterns.map((l) => [l.id, l]));
-      const nextList = [];
+    _orderPoolByPriority(list) {
+      const community = [];
+      const quiet = [];
+      for (const item of list) {
+        if (!item || !item.id) continue;
+        if (item.isSeed) quiet.push(item);
+        else community.push(item);
+      }
+      return [...community, ...quiet];
+    }
 
-      lanternDataList.forEach((data, idx) => {
-        const prev = existingMap.get(data.id);
-        if (prev) {
-          prev.data = data;
-          prev.pigment = pigmentById(data.pigment);
-          nextList.push(prev);
-        } else {
-          nextList.push(this._createLanternNode(data, idx, lanternDataList.length, false));
+    _isLanternProtected(l) {
+      if (!l) return true;
+      if (l.releasing || l.cycleExiting) return true;
+      if (l === this.hoveredLantern || l === this.draggedLantern) return true;
+      if (l.id === this.pinnedLanternId || l.id === this.sharedSpotlightId) return true;
+      if (this.highlightIds && this.highlightIds.has(l.id)) return true;
+      return false;
+    }
+
+    _pickOpenCycleSpot() {
+      let bestNx = 0.14 + Math.random() * 0.72;
+      let bestNy = 0.72 + Math.random() * 0.11;
+      let bestScore = -1;
+      const attempts = 14;
+      for (let k = 0; k < attempts; k++) {
+        const cx = 0.1 + Math.random() * 0.8;
+        const cy = 0.66 + Math.random() * 0.17;
+        let minDist = 999;
+        for (const other of this.lanterns) {
+          const d = Math.hypot(cx - other.nx, (cy - other.ny) * 1.35);
+          if (d < minDist) minDist = d;
         }
-      });
+        if (minDist > bestScore) {
+          bestScore = minDist;
+          bestNx = cx;
+          bestNy = cy;
+        }
+      }
+      return { nx: bestNx, ny: bestNy };
+    }
 
-      this.lanterns = nextList;
+    _spawnCycledLantern(data, softFade = true) {
+      const spot = this._pickOpenCycleSpot();
+      const node = this._createLanternNode(data, 0, this.getMaxVisibleLanterns(), false);
+      node.nx = spot.nx;
+      node.ny = spot.ny;
+      node.justLaunched = false;
+      node.dwellTime = 0;
+      if (softFade) {
+        node.cycleEntering = true;
+        node.enterProgress = 0;
+        node.opacity = 0;
+        node.vy = -0.008;
+        this.spawnRipple(node.nx * this.width, node.ny * this.height, {
+          color: node.pigment.reflection,
+          maxRadius: 62,
+          strength: 0.6
+        });
+      }
+      this.lanterns = this.lanterns.filter((l) => l.id !== data.id);
+      this.lanterns.push(node);
+      return node;
+    }
+
+    _pickExitCandidate(preferSeedOnly = false) {
+      const eligible = this.lanterns.filter((l) => !this._isLanternProtected(l) && !l.cycleEntering);
+      if (eligible.length === 0) return null;
+
+      if (preferSeedOnly) {
+        // When all community lanterns fit within the cap, keep every community lantern on the water
+        // and only cycle Quiet Company lanterns in the remaining slots.
+        const quietEligible = eligible.filter((l) => Boolean(l.data && l.data.isSeed));
+        if (quietEligible.length === 0) return null;
+        quietEligible.sort((a, b) => (b.dwellTime || 0) - (a.dwellTime || 0));
+        return quietEligible[0];
+      }
+
+      // When cycling across a large harbor, rotate smoothly by dwell time with a gentle community priority
+      // (Quiet Company lanterns rotate out slightly earlier than community lanterns, while still getting a full calm turn).
+      eligible.sort((a, b) => {
+        const scoreA = (a.dwellTime || 0) + (a.data && a.data.isSeed ? 12 : 0);
+        const scoreB = (b.dwellTime || 0) + (b.data && b.data.isSeed ? 12 : 0);
+        return scoreB - scoreA;
+      });
+      return eligible[0];
+    }
+
+    _trimToCap(protectId = null) {
+      const maxVisible = this.getMaxVisibleLanterns();
+      while (this.lanterns.length > maxVisible) {
+        const removable = this.lanterns.filter(
+          (l) => l.id !== protectId && l.id !== this.pinnedLanternId && l.id !== this.sharedSpotlightId && !l.releasing
+        );
+        if (removable.length === 0) break;
+        // Prefer trimming Quiet Company first, then longest-dwelling lantern
+        removable.sort((a, b) => {
+          const seedDiff = (b.data && b.data.isSeed ? 1 : 0) - (a.data && a.data.isSeed ? 1 : 0);
+          if (seedDiff !== 0) return seedDiff;
+          return (b.dwellTime || 0) - (a.dwellTime || 0);
+        });
+        const victim = removable[0];
+        this.lanterns = this.lanterns.filter((l) => l.id !== victim.id);
+      }
+    }
+
+    _spawnNextQueuedLantern(softFade = true) {
+      if (this.lanternPool.length === 0) return null;
+      const maxVisible = this.getMaxVisibleLanterns();
+      if (this.lanterns.length >= maxVisible) return null;
+
+      const visibleIds = new Set(this.lanterns.map((l) => l.id));
+      const poolLen = this.lanternPool.length;
+      if (this.cycleCursor >= poolLen || this.cycleCursor < 0) this.cycleCursor = 0;
+
+      // First check if any off-water community lantern is waiting when fewer than maxVisible community lanterns are shown
+      // Otherwise advance infinitely round-robin through the prioritized pool [community..., quiet...]
+      for (let step = 0; step < poolLen; step++) {
+        const idx = (this.cycleCursor + step) % poolLen;
+        const candidate = this.lanternPool[idx];
+        if (!visibleIds.has(candidate.id)) {
+          this.cycleCursor = (idx + 1) % poolLen;
+          return this._spawnCycledLantern(candidate, softFade);
+        }
+      }
+      return null;
+    }
+
+    _reconcileVisibleCount() {
+      const maxVisible = this.getMaxVisibleLanterns();
+      if (this.lanterns.length > maxVisible) {
+        this._trimToCap();
+      } else {
+        while (this.lanterns.length < Math.min(maxVisible, this.lanternPool.length)) {
+          const added = this._spawnNextQueuedLantern(false);
+          if (!added) break;
+        }
+      }
+    }
+
+    setLanterns(lanternDataList) {
+      const orderedPool = this._orderPoolByPriority(lanternDataList || []);
+      this.lanternPool = orderedPool;
+      const poolMap = new Map(orderedPool.map((d) => [d.id, d]));
+      const maxVisible = this.getMaxVisibleLanterns();
+      const wasEmpty = this.lanterns.length === 0;
+
+      // Keep currently floating lanterns that still belong in the pool (or are actively releasing)
+      const retained = [];
+      for (const node of this.lanterns) {
+        const fresh = poolMap.get(node.id);
+        if (fresh) {
+          node.data = fresh;
+          node.pigment = pigmentById(fresh.pigment);
+          retained.push(node);
+        } else if (node.releasing || (node.data && node.data.noTrace)) {
+          retained.push(node);
+        }
+      }
+      this.lanterns = retained;
+
+      // If switching from 0 lanterns (initial boot), fill top prioritized lanterns cleanly with staggered dwell times
+      if (wasEmpty) {
+        const initialCount = Math.min(maxVisible, orderedPool.length);
+        for (let i = 0; i < initialCount; i++) {
+          const data = orderedPool[i];
+          const node = this._createLanternNode(data, i, initialCount, false);
+          // Stagger dwellTime so lanterns exit one-by-one calmly (older / quiet-company exit first)
+          node.dwellTime = (initialCount - 1 - i) * 3.8 + (data.isSeed ? 18 : 0);
+          this.lanterns.push(node);
+        }
+        this.cycleCursor = orderedPool.length > 0 ? initialCount % orderedPool.length : 0;
+        this.cycleCooldown = 3.5;
+        return;
+      }
+
+      // If a brand-new community lantern arrived while Quiet Company lanterns are occupying slots,
+      // make room for community priority cleanly!
+      if (this.lanterns.length > maxVisible) {
+        this._trimToCap();
+      }
+      while (this.lanterns.length < Math.min(maxVisible, orderedPool.length)) {
+        const spawned = this._spawnNextQueuedLantern(true);
+        if (!spawned) break;
+      }
+      if (orderedPool.length > 0) {
+        this.cycleCursor = this.cycleCursor % orderedPool.length;
+      } else {
+        this.cycleCursor = 0;
+      }
     }
 
     launchLantern(data) {
+      // Ensure launched community lantern is prioritized at the front of the pool too
+      if (data && data.id && !data.noTrace && !this.lanternPool.some((d) => d.id === data.id)) {
+        this.lanternPool = this._orderPoolByPriority([data, ...this.lanternPool]);
+      }
       const node = this._createLanternNode(data, 0, 1, true);
+      node.dwellTime = -25; // Newly lit lantern stays visible generously before entering rotation
       this.lanterns = this.lanterns.filter((l) => l.id !== data.id);
       this.lanterns.push(node);
+
+      // Keep active count strictly within desktop (15) / mobile (8) cap!
+      const maxVisible = this.getMaxVisibleLanterns();
+      if (this.lanterns.length > maxVisible) {
+        const victim = this._pickExitCandidate(false);
+        if (victim && victim.id !== data.id) {
+          victim.cycleExiting = true;
+          victim.cycleExitProgress = 0;
+          this.lanterns = this.lanterns.filter((l) => l.id !== victim.id);
+        } else {
+          this._trimToCap(data.id);
+        }
+      }
 
       const px = node.nx * this.width;
       const py = node.ny * this.height;
@@ -769,6 +988,11 @@ window.Tidepost = window.Tidepost || {};
         bobPhase: Math.random() * Math.PI * 2,
         flickerSeed: Math.random() * 100,
         scaleOffset: 0.94 + Math.random() * 0.14,
+        justLaunched: Boolean(justLaunched),
+        cycleEntering: false,
+        cycleExiting: false,
+        cycleExitProgress: 0,
+        dwellTime: 0,
         enterProgress: justLaunched ? 0 : 1,
         warmBoost: justLaunched ? 1.0 : 0,
         releasing: isLetGo && justLaunched,
@@ -1115,19 +1339,66 @@ window.Tidepost = window.Tidepost || {};
         if (em.life <= 0) this.embers.splice(i, 1);
       }
 
-      // 8. Buoyant Lantern Physics
+      // 8. Infinite Lantern Cycle (max 15 desktop / 8 mobile, community prioritized)
+      const maxVisible = this.getMaxVisibleLanterns();
+      if (this.lanternPool.length > maxVisible) {
+        const hasExiting = this.lanterns.some((l) => l.cycleExiting);
+        if (!hasExiting) {
+          this.cycleCooldown -= dt * motionScale;
+          if (this.cycleCooldown <= 0) {
+            // If community count < maxVisible, keep community lanterns on water & cycle Quiet Company slots only!
+            const communityTotal = this.lanternPool.filter((d) => !d.isSeed).length;
+            const preferSeedOnly = communityTotal > 0 && communityTotal <= maxVisible;
+            const candidate = this._pickExitCandidate(preferSeedOnly);
+            if (candidate) {
+              candidate.cycleExiting = true;
+              candidate.cycleExitProgress = 0;
+            }
+            this.cycleCooldown = this.isMobile ? 5.2 : 4.5;
+          }
+        }
+      }
+
+      // 8b. Buoyant Lantern Physics
       const horizonNorm = (this.getHorizonY() + 18) / this.height;
+      const minSep = this.isMobile ? 0.14 : 0.11;
       for (let i = this.lanterns.length - 1; i >= 0; i--) {
         const l = this.lanterns[i];
+        l.dwellTime = (l.dwellTime || 0) + dt * motionScale;
         if (l.enterProgress < 1) {
-          l.enterProgress = Math.min(1, l.enterProgress + dt * 0.9);
-          l.opacity = lerp(0.15, 1, l.enterProgress);
+          const enterRate = l.cycleEntering ? 0.48 : 0.9;
+          l.enterProgress = Math.min(1, l.enterProgress + dt * enterRate);
+          l.opacity = l.cycleEntering
+            ? smoothstep(l.enterProgress)
+            : lerp(0.15, 1, l.enterProgress);
+          if (l.enterProgress >= 1) {
+            l.cycleEntering = false;
+            l.justLaunched = false;
+          }
         }
         if (l.warmBoost > 0) {
           l.warmBoost = Math.max(0, l.warmBoost - dt * 0.36);
         }
 
         if (l === this.draggedLantern) continue;
+
+        // Smooth end-of-cycle disappearance toward the far end of the cove -> spawns next lantern infinitely!
+        if (l.cycleExiting) {
+          l.cycleExitProgress += dt / 3.0;
+          l.vx = lerp(l.vx, (0.52 - l.nx) * 0.014, dt * 1.2);
+          l.vy = lerp(l.vy, -0.026, dt * 1.8);
+          l.nx += l.vx * dt * motionScale;
+          l.ny = Math.max(horizonNorm + 0.008, l.ny + l.vy * dt * motionScale);
+          l.opacity = Math.max(0, 1 - smoothstep(l.cycleExitProgress));
+
+          if (l.cycleExitProgress >= 1) {
+            this.lanterns.splice(i, 1);
+            if (this.lanternPool.length > 0 && this.lanterns.length < maxVisible) {
+              this._spawnNextQueuedLantern(true);
+            }
+          }
+          continue;
+        }
 
         if (l.releasing) {
           l.releaseProgress += dt * 0.036;
@@ -1148,6 +1419,9 @@ window.Tidepost = window.Tidepost || {};
             this.lanterns.splice(i, 1);
             if (this.callbacks.onLanternDissolved) {
               this.callbacks.onLanternDissolved(finishedData);
+            }
+            if (this.lanternPool.length > 0 && this.lanterns.length < maxVisible) {
+              this._spawnNextQueuedLantern(true);
             }
           }
           continue;
@@ -1207,12 +1481,12 @@ window.Tidepost = window.Tidepost || {};
 
         for (let j = i - 1; j >= 0; j--) {
           const other = this.lanterns[j];
-          if (other.releasing) continue;
+          if (other.releasing || other.cycleExiting) continue;
           const dx = l.nx - other.nx;
           const dy = (l.ny - other.ny) * 1.4;
           const dist = Math.hypot(dx, dy);
-          if (dist > 0.0001 && dist < 0.075) {
-            const push = (0.075 - dist) * 0.065 * dt;
+          if (dist > 0.0001 && dist < minSep) {
+            const push = (minSep - dist) * 0.08 * dt;
             l.nx += (dx / dist) * push;
             other.nx -= (dx / dist) * push;
             l.ny += (dy / dist) * push * 0.35;
@@ -2160,7 +2434,7 @@ window.Tidepost = window.Tidepost || {};
 
       const bobY = Math.sin(this.time * 1.35 + l.bobPhase) * (1.8 * scale);
       const tilt = Math.sin(this.time * 0.95 + l.bobPhase * 1.4) * 0.045;
-      const launchLift = (1 - l.enterProgress) * -28;
+      const launchLift = l.justLaunched ? (1 - l.enterProgress) * -28 : 0;
 
       const x = l.nx * w;
       const y = l.ny * h + bobY + launchLift;
