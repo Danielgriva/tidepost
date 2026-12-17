@@ -857,6 +857,13 @@ function parseClockDurationText(str) {
 
 async function fetchYouTubeVideoDuration(videoId) {
   if (!YT_ID_RE.test(videoId)) return 0;
+
+  try {
+    const hits = await searchYouTubeCandidatesFromHtml(videoId);
+    const exact = hits.find((h) => h.youtubeId === videoId && h.duration >= 5);
+    if (exact) return exact.duration;
+  } catch (_) {}
+
   try {
     const resp = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
       headers: {
