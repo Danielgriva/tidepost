@@ -675,16 +675,25 @@ window.Tidepost = window.Tidepost || {};
       cursorY += 54;
     }
 
-    // Main inscription (dynamically sized slightly for very long notes)
+    // Main inscription (dynamically sized cleanly for messages up to 1000 chars)
     const message = (lantern.message || "").trim();
-    const fontSize = message.length > 260 ? 31 : message.length > 150 ? 35 : 40;
-    const lineHeight = Math.round(fontSize * 1.62);
+    const len = message.length;
+    const fontSize =
+      len > 720 ? 21 : len > 460 ? 25 : len > 280 ? 29 : len > 150 ? 34 : 40;
+    const lineMult = len > 720 ? 1.38 : len > 460 ? 1.44 : len > 280 ? 1.5 : 1.6;
+    const lineHeight = Math.round(fontSize * lineMult);
     ctx.fillStyle = "#1d2730";
     ctx.font = `400 ${fontSize}px "Shippori Mincho", Georgia, serif`;
 
     const lines = wrapLines(ctx, message, contentW);
-    const maxLines = Math.floor((H - 190 - cursorY) / lineHeight);
-    lines.slice(0, Math.max(1, maxLines)).forEach((line, i) => {
+    const footerReserve = lantern.song && lantern.song.title ? 248 : 190;
+    const maxLines = Math.max(1, Math.floor((H - footerReserve - cursorY) / lineHeight));
+    const displayLines = lines.slice(0, maxLines);
+    if (lines.length > maxLines && displayLines.length > 0) {
+      const last = displayLines[displayLines.length - 1];
+      displayLines[displayLines.length - 1] = `${last.replace(/\s+\S*$/, "")}…`;
+    }
+    displayLines.forEach((line, i) => {
       ctx.fillText(line, contentX, cursorY + i * lineHeight);
     });
 
