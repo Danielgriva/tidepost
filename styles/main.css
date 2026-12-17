@@ -1451,16 +1451,17 @@ body.is-quiet-view .quiet-restore:hover {
   pointer-events: none;
 }
 
-/* Invisible audio-only YouTube host (zero visible video) */
+/* Invisible audio-only YouTube host (zero visible video, unoccluded 1px clip avoids Chromium seek throttling) */
 .yt-audio-host {
   position: fixed;
-  right: 0;
+  left: 0;
   bottom: 0;
   width: 200px;
   height: 200px;
-  opacity: 0.001;
+  opacity: 0.01;
+  clip-path: inset(0 199px 199px 0);
   pointer-events: none;
-  z-index: -1;
+  z-index: 9999;
   overflow: hidden;
 }
 

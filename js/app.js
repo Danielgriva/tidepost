@@ -362,7 +362,7 @@
   let fullSourceSeq = 0;
   let clipState = { start: 0, duration: 240, clipLen: 30, youtubeId: "" };
 
-  // Invisible audio-only YouTube controller (zero visible video in Composer & Reader)
+  // Invisible audio-only YouTube controller (muted pre-warm + instant in-place seekTo, zero iframe reloads on jump)
   const ytAudio = {
     mode: "", // "composer" | "reader" | ""
     videoId: "",
@@ -371,8 +371,16 @@
     currentTime: 0,
     playing: false,
     ended: false,
+    ready: false,
+    everPlayed: false,
+    prewarming: false,
+    warmed: false,
+    muted: false,
+    pendingPlay: false,
+    seekGuardUntil: 0,
     iframe: null,
-    listenTimers: []
+    listenInterval: null,
+    watchdogTimer: null
   };
 
   function postYtMessage(payload) {
@@ -386,22 +394,47 @@
     postYtMessage({ event: "command", func, args });
   }
 
+  function clearYtWatchdog() {
+    if (ytAudio.watchdogTimer) {
+      clearTimeout(ytAudio.watchdogTimer);
+      ytAudio.watchdogTimer = null;
+    }
+  }
+
+  function clearYtListenInterval() {
+    if (ytAudio.listenInterval) {
+      clearInterval(ytAudio.listenInterval);
+      ytAudio.listenInterval = null;
+    }
+  }
+
   function stopYtAudio(onlyMode = "") {
     if (onlyMode && ytAudio.mode !== onlyMode) return;
-    for (const t of ytAudio.listenTimers) clearTimeout(t);
-    ytAudio.listenTimers = [];
+    clearYtWatchdog();
+    clearYtListenInterval();
     ytAudio.mode = "";
     ytAudio.videoId = "";
     ytAudio.playing = false;
     ytAudio.ended = false;
+    ytAudio.ready = false;
+    ytAudio.everPlayed = false;
+    ytAudio.prewarming = false;
+    ytAudio.warmed = false;
+    ytAudio.muted = false;
+    ytAudio.pendingPlay = false;
+    ytAudio.seekGuardUntil = 0;
     ytAudio.currentTime = 0;
     ytAudio.iframe = null;
     if (els.ytAudioHost) els.ytAudioHost.innerHTML = "";
   }
 
-  function mountYtAudio(mode, videoId, startSec, endSec) {
+  function mountYtAudio(mode, videoId, startSec, endSec, opts = {}) {
     stopYtAudio();
     if (!els.ytAudioHost || !YT_ID_RE.test(videoId)) return;
+
+    const autoplay = opts.autoplay !== false;
+    const mute = Boolean(opts.mute);
+    const prewarming = Boolean(opts.prewarming);
 
     ytAudio.mode = mode;
     ytAudio.videoId = videoId;
@@ -410,14 +443,23 @@
     ytAudio.currentTime = ytAudio.start;
     ytAudio.playing = false;
     ytAudio.ended = false;
+    ytAudio.ready = false;
+    ytAudio.everPlayed = false;
+    ytAudio.prewarming = prewarming;
+    ytAudio.warmed = false;
+    ytAudio.muted = mute;
+    ytAudio.pendingPlay = autoplay && !prewarming;
+    ytAudio.seekGuardUntil = performance.now() + 900;
 
     const originParam =
       window.location.protocol === "http:" || window.location.protocol === "https:"
         ? `&origin=${encodeURIComponent(window.location.origin)}`
         : "";
+    const muteParam = mute ? "&mute=1" : "";
+    // Omit &end= so in-place seekTo works across the entire song without ever reloading the iframe
     const src =
       `https://www.youtube.com/embed/${videoId}` +
-      `?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${ytAudio.start}&end=${ytAudio.end}${originParam}`;
+      `?autoplay=${autoplay ? 1 : 0}${muteParam}&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${ytAudio.start}${originParam}`;
 
     const iframe = document.createElement("iframe");
     iframe.src = src;
@@ -427,19 +469,91 @@
     iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
     iframe.addEventListener("load", () => {
       if (ytAudio.iframe !== iframe) return;
+      let attempts = 0;
       const poke = () => {
-        if (ytAudio.iframe !== iframe) return;
+        if (ytAudio.iframe !== iframe || ytAudio.ready || attempts >= 24) {
+          clearYtListenInterval();
+          return;
+        }
+        attempts += 1;
         postYtMessage({ event: "listening", id: 1, channel: "widget" });
+        sendYtCommand("addEventListener", ["onReady"]);
         sendYtCommand("addEventListener", ["onStateChange"]);
       };
       poke();
-      ytAudio.listenTimers.push(setTimeout(poke, 350));
-      ytAudio.listenTimers.push(setTimeout(poke, 950));
+      clearYtListenInterval();
+      ytAudio.listenInterval = setInterval(poke, 250);
     });
 
     ytAudio.iframe = iframe;
     els.ytAudioHost.innerHTML = "";
     els.ytAudioHost.appendChild(iframe);
+  }
+
+  function seekAndPlayComposerYt(videoId, startSec, endSec) {
+    const cs = Math.max(0, Math.round(startSec || 0));
+    const ce = Math.max(cs + 1, Math.round(endSec || cs + 30));
+
+    // Reuse existing pre-warmed iframe for instant in-place seeking without reloading!
+    if (ytAudio.iframe && ytAudio.videoId === videoId) {
+      const wasPlaying = ytAudio.playing && !ytAudio.prewarming;
+      ytAudio.mode = "composer";
+      ytAudio.start = cs;
+      ytAudio.end = ce;
+      ytAudio.ended = false;
+      ytAudio.prewarming = false;
+      ytAudio.pendingPlay = true;
+      ytAudio.seekGuardUntil = performance.now() + 950;
+
+      if (ytAudio.ready) {
+        if (ytAudio.muted) {
+          sendYtCommand("unMute");
+          sendYtCommand("setVolume", [100]);
+          ytAudio.muted = false;
+        }
+        const alreadyAtTarget =
+          !wasPlaying &&
+          ytAudio.warmed &&
+          Number.isFinite(ytAudio.currentTime) &&
+          Math.abs(ytAudio.currentTime - cs) <= 0.8;
+        if (!alreadyAtTarget) {
+          sendYtCommand("seekTo", [cs, true]);
+        }
+        if (!wasPlaying) {
+          sendYtCommand("playVideo");
+        }
+      }
+
+      // First-play fallback if browser blocked postMessage playVideo on a non-warmed iframe
+      if (!ytAudio.everPlayed && !ytAudio.warmed) {
+        clearYtWatchdog();
+        ytAudio.watchdogTimer = setTimeout(() => {
+          if (isClipPreviewPlaying && ytAudio.mode === "composer" && ytAudio.videoId === videoId && !ytAudio.everPlayed) {
+            mountYtAudio("composer", videoId, ytAudio.start, ytAudio.end, { autoplay: true, mute: false });
+          }
+        }, 1600);
+      }
+      return;
+    }
+
+    mountYtAudio("composer", videoId, cs, ce, { autoplay: true, mute: false });
+  }
+
+  function preseekComposerYtSilently(videoId, startSec, endSec) {
+    if (isClipPreviewPlaying) return;
+    if (!ytAudio.iframe || ytAudio.mode !== "composer" || ytAudio.videoId !== videoId) return;
+    const cs = Math.max(0, Math.round(startSec || 0));
+    const ce = Math.max(cs + 1, Math.round(endSec || cs + 30));
+    ytAudio.start = cs;
+    ytAudio.end = ce;
+    if (!ytAudio.ready || !ytAudio.warmed) return;
+    if (!ytAudio.muted) {
+      sendYtCommand("mute");
+      ytAudio.muted = true;
+    }
+    ytAudio.seekGuardUntil = performance.now() + 950;
+    sendYtCommand("seekTo", [cs, true]);
+    sendYtCommand("pauseVideo");
   }
 
   window.addEventListener("message", (e) => {
@@ -455,6 +569,21 @@
     }
     if (!msg || typeof msg !== "object") return;
 
+    if (!ytAudio.ready && (msg.event === "onReady" || msg.event === "initialDelivery" || msg.event === "infoDelivery")) {
+      ytAudio.ready = true;
+      clearYtListenInterval();
+      if (ytAudio.mode === "composer" && isClipPreviewPlaying && ytAudio.pendingPlay) {
+        if (ytAudio.muted) {
+          sendYtCommand("unMute");
+          sendYtCommand("setVolume", [100]);
+          ytAudio.muted = false;
+        }
+        ytAudio.seekGuardUntil = performance.now() + 950;
+        sendYtCommand("seekTo", [ytAudio.start, true]);
+        sendYtCommand("playVideo");
+      }
+    }
+
     const info = msg.info && typeof msg.info === "object" ? msg.info : null;
     const playerState =
       msg.event === "onStateChange" && typeof msg.info === "number"
@@ -463,24 +592,28 @@
           ? info.playerState
           : null;
     const currentTime = info && typeof info.currentTime === "number" ? info.currentTime : null;
+    const now = performance.now();
 
     if (currentTime != null && Number.isFinite(currentTime)) {
       ytAudio.currentTime = currentTime;
       if (ytAudio.mode === "reader") {
-        const span = Math.max(0.5, ytAudio.end - ytAudio.start);
-        const pct = Math.max(0, Math.min(100, ((currentTime - ytAudio.start) / span) * 100));
-        els.readerSongFill.style.width = `${pct.toFixed(1)}%`;
-        els.readerSongTrack.setAttribute("aria-valuenow", String(Math.round(pct)));
-        if (ytAudio.playing && currentTime >= ytAudio.end - 0.12) {
-          ytAudio.playing = false;
-          ytAudio.ended = true;
-          sendYtCommand("pauseVideo");
-          els.readerSongFill.style.width = "100%";
-          els.readerSongTrack.setAttribute("aria-valuenow", "100");
-          setLanternAudioUI(false, "Tap play to replay");
+        if (now >= ytAudio.seekGuardUntil) {
+          const span = Math.max(0.5, ytAudio.end - ytAudio.start);
+          const pct = Math.max(0, Math.min(100, ((currentTime - ytAudio.start) / span) * 100));
+          els.readerSongFill.style.width = `${pct.toFixed(1)}%`;
+          els.readerSongTrack.setAttribute("aria-valuenow", String(Math.round(pct)));
+          if (ytAudio.playing && currentTime >= ytAudio.end - 0.12 && currentTime < ytAudio.end + 4) {
+            ytAudio.playing = false;
+            ytAudio.ended = true;
+            sendYtCommand("pauseVideo");
+            els.readerSongFill.style.width = "100%";
+            els.readerSongTrack.setAttribute("aria-valuenow", "100");
+            setLanternAudioUI(false, "Tap play to replay");
+          }
         }
-      } else if (ytAudio.mode === "composer" && isClipPreviewPlaying) {
-        if (currentTime >= ytAudio.end - 0.15) {
+      } else if (ytAudio.mode === "composer" && isClipPreviewPlaying && !ytAudio.prewarming) {
+        if (now >= ytAudio.seekGuardUntil && currentTime >= ytAudio.end - 0.15 && currentTime < ytAudio.end + 4) {
+          ytAudio.seekGuardUntil = now + 950;
           sendYtCommand("seekTo", [ytAudio.start, true]);
           sendYtCommand("playVideo");
         }
@@ -488,6 +621,10 @@
     }
 
     if (playerState !== null) {
+      if (playerState === 1 || playerState === 3) {
+        ytAudio.everPlayed = true;
+        clearYtWatchdog();
+      }
       if (ytAudio.mode === "reader") {
         if (playerState === 1) {
           ytAudio.playing = true;
@@ -503,8 +640,65 @@
           els.readerSongTrack.setAttribute("aria-valuenow", "100");
           setLanternAudioUI(false, "Tap play to replay");
         }
-      } else if (ytAudio.mode === "composer" && isClipPreviewPlaying) {
-        if (playerState === 0) {
+      } else if (ytAudio.mode === "composer") {
+        if (ytAudio.prewarming && playerState === 1) {
+          ytAudio.prewarming = false;
+          ytAudio.warmed = true;
+          if (!isClipPreviewPlaying) {
+            // Keep muted & paused — connection + MSE audio decoder are now hot with zero sound!
+            ytAudio.playing = false;
+            sendYtCommand("pauseVideo");
+            if (Math.abs((ytAudio.currentTime || 0) - ytAudio.start) > 2) {
+              ytAudio.seekGuardUntil = now + 950;
+              sendYtCommand("seekTo", [ytAudio.start, true]);
+              sendYtCommand("pauseVideo");
+            }
+          } else {
+            if (ytAudio.muted) {
+              sendYtCommand("unMute");
+              sendYtCommand("setVolume", [100]);
+              ytAudio.muted = false;
+            }
+            if (Math.abs((ytAudio.currentTime || 0) - ytAudio.start) > 2) {
+              ytAudio.seekGuardUntil = now + 950;
+              sendYtCommand("seekTo", [ytAudio.start, true]);
+            }
+            ytAudio.playing = true;
+            ytAudio.pendingPlay = false;
+          }
+          return;
+        }
+
+        if (!isClipPreviewPlaying) {
+          // Strict silence guard whenever Preview is off (e.g., during silent pre-seek)
+          if (playerState === 1) {
+            ytAudio.playing = false;
+            ytAudio.warmed = true;
+            if (!ytAudio.muted) {
+              sendYtCommand("mute");
+              ytAudio.muted = true;
+            }
+            sendYtCommand("pauseVideo");
+          }
+          return;
+        }
+
+        if (playerState === 1) {
+          ytAudio.playing = true;
+          ytAudio.warmed = true;
+          ytAudio.pendingPlay = false;
+          if (ytAudio.muted) {
+            sendYtCommand("unMute");
+            sendYtCommand("setVolume", [100]);
+            ytAudio.muted = false;
+          }
+        } else if (playerState === 2) {
+          ytAudio.playing = false;
+          if (ytAudio.pendingPlay) {
+            sendYtCommand("playVideo");
+          }
+        } else if (playerState === 0) {
+          ytAudio.seekGuardUntil = now + 950;
           sendYtCommand("seekTo", [ytAudio.start, true]);
           sendYtCommand("playVideo");
         }
@@ -1146,10 +1340,18 @@
     }
   }
 
-  function stopClipPreview() {
+  function stopClipPreview(teardown = true) {
     clearTimeout(clipPreviewDebounce);
+    clearYtWatchdog();
     isClipPreviewPlaying = false;
-    stopYtAudio("composer");
+    ytAudio.pendingPlay = false;
+    if (teardown) {
+      stopYtAudio("composer");
+    } else if (ytAudio.mode === "composer") {
+      ytAudio.prewarming = false;
+      ytAudio.playing = false;
+      sendYtCommand("pauseVideo");
+    }
     try {
       clipAudio.pause();
       clipAudio.removeAttribute("src");
@@ -1193,10 +1395,10 @@
     if (!clipState.youtubeId) return;
     const cs = clipState.start;
     const ce = cs + clipState.clipLen;
-    mountYtAudio("composer", clipState.youtubeId, cs, ce);
+    seekAndPlayComposerYt(clipState.youtubeId, cs, ce);
   }
 
-  function updateWholeClipUI(refreshPreview = false) {
+  function updateWholeClipUI(refreshMode = false) {
     const dur = Math.max(10, clipState.duration || 240);
     const clipLen = dur < 30 ? dur : 30;
     clipState.clipLen = clipLen;
@@ -1231,20 +1433,32 @@
       bar.classList.toggle("is-in-clip", p >= sNorm && p <= eNorm);
     });
 
-    if (refreshPreview && isClipPreviewPlaying && ytAudio.mode === "composer") {
+    if (refreshMode && clipState.youtubeId) {
       clearTimeout(clipPreviewDebounce);
-      clipPreviewDebounce = setTimeout(() => {
-        if (isClipPreviewPlaying && ytAudio.mode === "composer") {
+      if (isClipPreviewPlaying && ytAudio.mode === "composer") {
+        if (refreshMode === "immediate") {
+          // Instant in-place seekTo (0ms wait, zero iframe reload!)
           startWholeClipPreviewAudio();
+        } else {
+          // Wait briefly during active drag so we don't flood overlapping SABR fetches; pointerup seeks immediately
+          clipPreviewDebounce = setTimeout(() => {
+            if (isClipPreviewPlaying && ytAudio.mode === "composer") {
+              startWholeClipPreviewAudio();
+            }
+          }, 240);
         }
-      }, 360);
+      } else if (refreshMode === "immediate") {
+        // Silently pre-seek while paused so pressing Preview 30s starts immediately from this spot
+        preseekComposerYtSilently(clipState.youtubeId, clipState.start, endSec);
+      }
     }
   }
 
   function toggleWholeClipPreview() {
     if (!clipState.youtubeId) return;
     if (isClipPreviewPlaying && ytAudio.mode === "composer") {
-      stopClipPreview();
+      // Keep iframe warm & paused so re-playing or jumping stays instant
+      stopClipPreview(false);
       return;
     }
     audio.setDucked(true);
@@ -1306,6 +1520,12 @@
     }
     buildWaveformBars(youtubeId);
     updateWholeClipUI(false);
+    // Silently pre-warm audio-only YouTube player (muted -> auto-pause on buffer ready) so Preview & jumps seek fast!
+    mountYtAudio("composer", youtubeId, clipState.start, clipState.start + clipState.clipLen, {
+      autoplay: true,
+      mute: true,
+      prewarming: true
+    });
     els.clipLoadingNote.hidden = true;
     els.clipFallbackWrap.hidden = true;
     els.clipWholeEditor.hidden = false;
@@ -2347,6 +2567,7 @@
       } else {
         if (ytAudio.ended || ytAudio.currentTime < ytAudio.start - 0.15 || ytAudio.currentTime >= ytAudio.end - 0.25) {
           ytAudio.ended = false;
+          ytAudio.seekGuardUntil = performance.now() + 900;
           sendYtCommand("seekTo", [ytAudio.start, true]);
           els.readerSongFill.style.width = "0%";
         }
@@ -2562,17 +2783,19 @@
       clipDrag = {
         active: true,
         pointerId: e.pointerId,
-        grabOffsetSec: pointerSec - clipState.start
+        grabOffsetSec: pointerSec - clipState.start,
+        moved: false
       };
     } else {
-      // Clicked outside the 30-second window -> immediately jump window centered on click
+      // Clicked outside the 30-second window -> immediately jump window & seek instantly!
       const jumpedStart = Math.max(0, Math.min(maxStart, Math.round(pointerSec - clipLen / 2)));
       clipState.start = jumpedStart;
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
       clipDrag = {
         active: true,
         pointerId: e.pointerId,
-        grabOffsetSec: pointerSec - jumpedStart
+        grabOffsetSec: pointerSec - jumpedStart,
+        moved: false
       };
     }
 
@@ -2589,19 +2812,25 @@
     const pointerSec = pointerClientXToSec(e.clientX);
     const nextStart = Math.max(0, Math.min(maxStart, Math.round(pointerSec - clipDrag.grabOffsetSec)));
     if (nextStart !== clipState.start) {
+      clipDrag.moved = true;
       clipState.start = nextStart;
-      updateWholeClipUI(true);
+      updateWholeClipUI("drag");
     }
   });
 
   const endClipDrag = (e) => {
     if (!clipDrag.active || (e.pointerId != null && e.pointerId !== clipDrag.pointerId)) return;
+    const didMove = clipDrag.moved;
     clipDrag.active = false;
     clipDrag.pointerId = null;
+    clipDrag.moved = false;
     els.clipWaveStage.classList.remove("is-dragging");
     try {
       els.clipWaveStage.releasePointerCapture(e.pointerId);
     } catch (_) { }
+    if (didMove) {
+      updateWholeClipUI("immediate");
+    }
   };
   els.clipWaveStage.addEventListener("pointerup", endClipDrag);
   els.clipWaveStage.addEventListener("pointercancel", endClipDrag);
@@ -2612,38 +2841,38 @@
     if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
       e.preventDefault();
       clipState.start = Math.max(0, clipState.start - step);
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
     } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
       e.preventDefault();
       clipState.start = Math.min(maxStart, clipState.start + step);
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
     } else if (e.key === "Home") {
       e.preventDefault();
       clipState.start = 0;
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
     } else if (e.key === "End") {
       e.preventDefault();
       clipState.start = maxStart;
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
     }
   });
 
   els.clipNudgeBack.addEventListener("click", () => {
     clipState.start = Math.max(0, clipState.start - 5);
-    updateWholeClipUI(true);
+    updateWholeClipUI("immediate");
   });
 
   els.clipNudgeFwd.addEventListener("click", () => {
     const maxStart = Math.max(0, clipState.duration - clipState.clipLen);
     clipState.start = Math.min(maxStart, clipState.start + 5);
-    updateWholeClipUI(true);
+    updateWholeClipUI("immediate");
   });
 
   const applyJumpTime = () => {
     const parsed = parseClockTime(els.clipJumpInput.value);
     if (parsed != null) {
       clipState.start = parsed;
-      updateWholeClipUI(true);
+      updateWholeClipUI("immediate");
     } else {
       els.clipJumpInput.value = formatClockTime(clipState.start);
     }
@@ -2696,6 +2925,7 @@
     if (ytAudio.mode === "reader" && ytAudio.videoId) {
       const targetSec = ytAudio.start + ratio * Math.max(1, ytAudio.end - ytAudio.start);
       ytAudio.ended = false;
+      ytAudio.seekGuardUntil = performance.now() + 900;
       sendYtCommand("seekTo", [targetSec, true]);
       sendYtCommand("playVideo");
       els.readerSongFill.style.width = `${(ratio * 100).toFixed(1)}%`;
