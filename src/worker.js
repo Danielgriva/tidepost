@@ -701,31 +701,63 @@ async function searchSpotifyApi(query, env) {
     .filter(Boolean);
 }
 
+async function fetchDeezerTrackBatch(url) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(6500)
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      if (data && data.error && data.error.code === 4 && attempt === 0) {
+        // Deezer transient shared-IP quota limit: brief backoff & single retry
+        await new Promise((r) => setTimeout(r, 380));
+        continue;
+      }
+      return Array.isArray(data && data.data) ? data.data : [];
+    } catch (_) {
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return [];
+}
+
 async function searchDeezerApi(query, ctx) {
   try {
-    const encoded = encodeURIComponent(query);
-    const [broadRes, strictRes] = await Promise.all([
-      fetch(`https://api.deezer.com/search/track?q=${encoded}&limit=60`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(6500)
-      })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({})),
-      fetch(`https://api.deezer.com/search/track?q=${encoded}&strict=on&limit=40`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(6500)
-      })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}))
-    ]);
+    const cache = caches.default;
+    const normKey = normalizeSearchText(query);
+    const searchCacheKey = normKey
+      ? new Request(`https://tidepost.internal/cache/song-search/v2/${encodeURIComponent(normKey)}`)
+      : null;
 
-    const combined = [
-      ...(Array.isArray(broadRes.data) ? broadRes.data : []),
-      ...(Array.isArray(strictRes.data) ? strictRes.data : [])
-    ];
+    if (searchCacheKey) {
+      const cached = await cache.match(searchCacheKey);
+      if (cached) {
+        const hit = await cached.json().catch(() => null);
+        if (Array.isArray(hit) && hit.length > 0) return hit;
+      }
+    }
+
+    const encoded = encodeURIComponent(query);
+    // Primary call fetches 60 tracks in a single request (halves Deezer quota usage on shared edge IPs)
+    const broad = await fetchDeezerTrackBatch(
+      `https://api.deezer.com/search/track?q=${encoded}&limit=60`
+    );
+
+    let combined = broad;
+    // Only issue a second strict call if broad returned fewer than 25 candidates or has no exact title match yet
+    const hasExactTitle = broad.some(
+      (t) => t && t.title && (normalizeSearchText(t.title) === normKey || extractBaseTitle(t.title) === normKey)
+    );
+    if (broad.length < 25 || !hasExactTitle) {
+      const strict = await fetchDeezerTrackBatch(
+        `https://api.deezer.com/search/track?q=${encoded}&strict=on&limit=40`
+      );
+      if (strict.length > 0) combined = [...broad, ...strict];
+    }
 
     const ranked = rankAndDedupDeezerTracks(combined, query, 25);
-    const cache = caches.default;
 
     for (const t of ranked) {
       const id = String(t.id);
@@ -738,7 +770,7 @@ async function searchDeezerApi(query, ctx) {
       }
     }
 
-    return ranked
+    const results = ranked
       .map((t) =>
         sanitizeSong({
           provider: "deezer",
@@ -750,6 +782,22 @@ async function searchDeezerApi(query, ctx) {
         })
       )
       .filter(Boolean);
+
+    if (searchCacheKey && results.length > 0) {
+      ctx.waitUntil(
+        cache.put(
+          searchCacheKey,
+          new Response(JSON.stringify(results), {
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "public, max-age=600"
+            }
+          })
+        )
+      );
+    }
+
+    return results;
   } catch (err) {
     console.error(JSON.stringify({ event: "deezer_search_error", message: String(err) }));
     return [];

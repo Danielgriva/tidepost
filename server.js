@@ -785,29 +785,45 @@ function warmDeezerPreviewCache() {
   });
 }
 
+async function fetchDeezerTrackBatch(url, signal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetch(url, { signal, headers: { Accept: "application/json" } });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      if (data && data.error && data.error.code === 4 && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 380));
+        continue;
+      }
+      return Array.isArray(data && data.data) ? data.data : [];
+    } catch (_) {
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  return [];
+}
+
 async function searchDeezerApi(query) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const encoded = encodeURIComponent(query);
-    const [broadRes, strictRes] = await Promise.all([
-      fetch(`https://api.deezer.com/search/track?q=${encoded}&limit=60`, {
-        signal: controller.signal,
-        headers: { Accept: "application/json" }
-      })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({})),
-      fetch(`https://api.deezer.com/search/track?q=${encoded}&strict=on&limit=40`, {
-        signal: controller.signal,
-        headers: { Accept: "application/json" }
-      })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}))
-    ]);
-    const combined = [
-      ...(Array.isArray(broadRes.data) ? broadRes.data : []),
-      ...(Array.isArray(strictRes.data) ? strictRes.data : [])
-    ];
+    const normKey = normalizeSearchText(query);
+    const broad = await fetchDeezerTrackBatch(
+      `https://api.deezer.com/search/track?q=${encoded}&limit=60`,
+      controller.signal
+    );
+    let combined = broad;
+    const hasExactTitle = broad.some(
+      (t) => t && t.title && (normalizeSearchText(t.title) === normKey || extractBaseTitle(t.title) === normKey)
+    );
+    if (broad.length < 25 || !hasExactTitle) {
+      const strict = await fetchDeezerTrackBatch(
+        `https://api.deezer.com/search/track?q=${encoded}&strict=on&limit=40`,
+        controller.signal
+      );
+      if (strict.length > 0) combined = [...broad, ...strict];
+    }
     const ranked = rankAndDedupDeezerTracks(combined, query, 25);
     return ranked
       .map((t) => {
