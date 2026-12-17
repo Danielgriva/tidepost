@@ -27,7 +27,7 @@ const HTML_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://i.ytimg.com https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://*.mzstatic.com",
+  "img-src 'self' data: https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://i.ytimg.com https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com https://*.mzstatic.com",
   "media-src 'self' https://*.dzcdn.net https://*.deezer.com https://*.mzstatic.com",
   "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com",
   "connect-src 'self' wss: ws:",

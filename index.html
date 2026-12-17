@@ -18,8 +18,8 @@
     href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;600&family=Shippori+Mincho:wght@400;500;600&display=swap"
     rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles/tokens.css?v=10" />
-  <link rel="stylesheet" href="styles/main.css?v=10" />
+  <link rel="stylesheet" href="styles/tokens.css?v=15" />
+  <link rel="stylesheet" href="styles/main.css?v=15" />
 </head>
 
 <body>
@@ -219,20 +219,25 @@
 
             <p class="prompt-whisper" id="prompt-whisper" hidden></p>
 
-            <textarea id="lantern-message" class="paper-textarea" maxlength="420" rows="4"
+            <textarea id="lantern-message" class="paper-textarea" maxlength="1000" rows="5"
               placeholder="A small light from today worth keeping..."></textarea>
 
             <div class="textarea-meta">
               <span class="field-error" id="composer-error" role="alert"></span>
-              <span id="char-count">0 / 420</span>
+              <span id="char-count">0 / 1000</span>
             </div>
           </div>
 
-          <!-- Optional Dedicated Music Search Bar -->
+          <!-- Optional Dedicated Music Search & Link Picker + Clip Editor -->
           <div class="field-row song-picker-row">
             <div class="field-label-row">
               <label class="field-label" for="song-search-input">Dedicate a song (optional)</label>
-              <span class="song-ethics-note">Plays automatically when opened</span>
+              <div class="song-mode-tabs" id="song-mode-tabs" role="tablist" aria-label="Choose how to add a song">
+                <button type="button" class="song-mode-tab is-active" id="song-mode-search" role="tab"
+                  aria-selected="true" data-mode="search">Search</button>
+                <button type="button" class="song-mode-tab" id="song-mode-link" role="tab"
+                  aria-selected="false" data-mode="link">Paste link</button>
+              </div>
             </div>
 
             <div class="song-selected-wrap" id="song-selected-wrap" hidden>
@@ -252,6 +257,82 @@
                 </button>
               </div>
 
+              <!-- Interactive Song Part / Clip Editor -->
+              <div class="song-clip-editor" id="song-clip-editor" hidden>
+                <!-- Deezer Native Audio Waveform Trimmer -->
+                <div class="clip-audio-editor" id="clip-audio-editor" hidden>
+                  <div class="clip-editor-head">
+                    <div class="clip-editor-title-group">
+                      <span class="clip-editor-label">Choose song part</span>
+                      <span class="clip-range-pill" id="clip-range-label">0:00 – 0:30 · 30s</span>
+                    </div>
+                    <button type="button" class="clip-preview-btn" id="clip-preview-btn">
+                      <svg id="clip-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
+                      </svg>
+                      <svg id="clip-icon-pause" hidden viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="6.5" y="5.5" width="4" height="13" rx="1" />
+                        <rect x="13.5" y="5.5" width="4" height="13" rx="1" />
+                      </svg>
+                      <span id="clip-preview-label">Preview part</span>
+                    </button>
+                  </div>
+
+                  <div class="clip-wave-stage" id="clip-wave-stage">
+                    <div class="clip-wave-bars" id="clip-wave-bars" aria-hidden="true"></div>
+                    <div class="clip-active-window" id="clip-active-window" aria-hidden="true"></div>
+                    <div class="clip-playhead" id="clip-playhead" hidden aria-hidden="true"></div>
+                    <input type="range" id="clip-start-range" class="clip-range-input clip-range-start"
+                      min="0" max="30" step="1" value="0" aria-label="Clip start time in seconds" />
+                    <input type="range" id="clip-end-range" class="clip-range-input clip-range-end"
+                      min="0" max="30" step="1" value="30" aria-label="Clip end time in seconds" />
+                  </div>
+
+                  <div class="clip-scale-row">
+                    <span>0:00</span>
+                    <span class="clip-hint-text">Drag handles to choose the exact moment</span>
+                    <span>0:30</span>
+                  </div>
+                </div>
+
+                <!-- YouTube Full-Song Timestamp Trimmer -->
+                <div class="clip-yt-editor" id="clip-yt-editor" hidden>
+                  <div class="clip-editor-head">
+                    <div class="clip-editor-title-group">
+                      <span class="clip-editor-label">Choose song part (full song)</span>
+                      <span class="clip-range-pill" id="clip-yt-summary">From start</span>
+                    </div>
+                    <button type="button" class="clip-preview-btn" id="clip-yt-preview-btn">
+                      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
+                      </svg>
+                      <span id="clip-yt-preview-label">Preview part</span>
+                    </button>
+                  </div>
+
+                  <div class="clip-yt-fields">
+                    <label class="clip-time-field">
+                      <span>Start (m:ss)</span>
+                      <input type="text" id="clip-yt-start" class="clip-time-input" maxlength="7"
+                        inputmode="numeric" autocomplete="off" placeholder="0:00" />
+                    </label>
+                    <span class="clip-time-dash" aria-hidden="true">to</span>
+                    <label class="clip-time-field">
+                      <span>End (optional)</span>
+                      <input type="text" id="clip-yt-end" class="clip-time-input" maxlength="7"
+                        inputmode="numeric" autocomplete="off" placeholder="e.g. 1:45" />
+                    </label>
+                  </div>
+                  <p class="clip-hint-text" id="clip-yt-hint">Jump straight to your favorite verse or chorus (e.g. 1:15 to 1:48).</p>
+                  <div class="clip-yt-preview-frame" id="clip-yt-preview-frame" hidden></div>
+                </div>
+
+                <!-- Spotify Embed Note -->
+                <p class="clip-sp-note" id="clip-sp-note" hidden>
+                  Spotify links play through Spotify's player. Use <strong>Search</strong> or a <strong>YouTube link</strong> if you want to pick an exact timestamp.
+                </p>
+              </div>
+
               <input type="text" id="song-lyric-input" class="song-lyric-input" maxlength="180" autocomplete="off"
                 placeholder="Optional: a lyric line from this song that stays with you..." />
             </div>
@@ -263,9 +344,23 @@
                 <circle cx="6.5" cy="18" r="2.5" />
                 <circle cx="17.5" cy="16" r="2.5" />
               </svg>
-              <input type="search" id="song-search-input" class="song-search-input" maxlength="120" autocomplete="off"
-                placeholder="Search any song or artist (e.g. Yellow, Fix You, Sparkle)..." />
+              <input type="search" id="song-search-input" class="song-search-input" maxlength="260" autocomplete="off"
+                placeholder="Search any song or artist, or paste a link..." />
               <span class="song-search-status" id="song-search-status" aria-live="polite"></span>
+            </div>
+
+            <div class="song-link-wrap" id="song-link-wrap" hidden>
+              <div class="song-link-box">
+                <svg class="song-note-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 13a5 5 0 0 0 7.1 0l2.1-2.1a5 5 0 0 0-7.1-7.1l-1.2 1.2" />
+                  <path d="M14 11a5 5 0 0 0-7.1 0l-2.1 2.1a5 5 0 0 0 7.1 7.1l1.2-1.2" />
+                </svg>
+                <input type="url" id="song-link-input" class="song-search-input" maxlength="400" autocomplete="off"
+                  placeholder="Paste YouTube, Spotify, or Deezer song URL..." />
+                <button type="button" class="song-link-btn" id="song-link-apply">Attach</button>
+              </div>
+              <p class="song-link-error" id="song-link-error" role="alert" hidden></p>
             </div>
 
             <div class="song-results-list" id="song-results-list" hidden role="listbox"
@@ -377,11 +472,15 @@
                   </svg>
                 </button>
               </div>
-              <div class="song-progress-track" aria-hidden="true">
+              <div class="song-progress-track" id="reader-song-track" role="slider" aria-label="Song playback progress"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
                 <div class="song-progress-fill" id="reader-song-fill"></div>
               </div>
               <div class="reader-audio-links">
-                <span class="song-preview-tag" id="reader-audio-status">Playing song preview</span>
+                <div class="reader-audio-status-group">
+                  <span class="song-preview-tag" id="reader-audio-status">Playing song preview</span>
+                  <span class="reader-clip-badge" id="reader-audio-clip-badge" hidden></span>
+                </div>
                 <div class="reader-audio-ext">
                   <a href="#" id="reader-yt-listen" class="song-credit-link" target="_blank"
                     rel="noopener noreferrer">YouTube ↗</a>
@@ -398,6 +497,7 @@
                 <div class="song-meta">
                   <div class="song-title-line">
                     <span class="song-provider-badge" id="reader-song-provider">YouTube</span>
+                    <span class="reader-clip-badge" id="reader-embed-clip-badge" hidden></span>
                     <span class="song-title" id="reader-song-title"></span>
                   </div>
                   <div class="song-artist" id="reader-song-artist"></div>
@@ -536,8 +636,8 @@
   <script src="js/prompts.js?v=14"></script>
   <script src="js/audio.js?v=10"></script>
   <script src="js/harbor.js?v=14"></script>
-  <script src="js/keepsake.js?v=14"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="js/keepsake.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 
 </html>

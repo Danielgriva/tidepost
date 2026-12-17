@@ -451,6 +451,17 @@ function isAllowedHost(urlStr, allowedSuffixes) {
   }
 }
 
+function parseYouTubeTime(raw) {
+  if (raw == null) return 0;
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) return Math.min(3600, Math.max(0, parseInt(s, 10)));
+  const m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!m) return 0;
+  const secs = (parseInt(m[1] || "0", 10) * 3600) + (parseInt(m[2] || "0", 10) * 60) + parseInt(m[3] || "0", 10);
+  return Number.isFinite(secs) ? Math.min(3600, Math.max(0, secs)) : 0;
+}
+
 function sanitizeSong(raw) {
   if (!raw || typeof raw !== "object") return null;
   const provider =
@@ -482,7 +493,7 @@ function sanitizeSong(raw) {
         ? `https://open.spotify.com/track/${id}`
         : `https://www.deezer.com/track/${id}`;
 
-  return {
+  const out = {
     provider,
     id,
     title,
@@ -491,6 +502,150 @@ function sanitizeSong(raw) {
     trackUrl,
     lyric
   };
+
+  const dur = Number(raw.duration);
+  if (Number.isFinite(dur) && dur > 0 && dur <= 7200) {
+    out.duration = Math.round(dur);
+  }
+
+  const rawStart = raw.clipStart != null && raw.clipStart !== "" ? Number(raw.clipStart) : NaN;
+  const rawEnd = raw.clipEnd != null && raw.clipEnd !== "" ? Number(raw.clipEnd) : NaN;
+
+  if (provider === "deezer") {
+    let cs = Number.isFinite(rawStart) ? Math.max(0, Math.min(27, Math.round(rawStart))) : 0;
+    let ce = Number.isFinite(rawEnd) ? Math.max(3, Math.min(30, Math.round(rawEnd))) : 30;
+    if (ce < cs + 3) ce = Math.min(30, cs + 3);
+    if (ce - cs < 3) cs = Math.max(0, ce - 3);
+    if (cs > 0 || ce < 30) {
+      out.clipStart = cs;
+      out.clipEnd = ce;
+    }
+  } else if (provider === "youtube") {
+    const cs = Number.isFinite(rawStart) ? Math.max(0, Math.min(3600, Math.round(rawStart))) : 0;
+    const ce =
+      Number.isFinite(rawEnd) && rawEnd > cs + 2
+        ? Math.max(cs + 3, Math.min(3600, Math.round(rawEnd)))
+        : 0;
+    if (cs > 0) out.clipStart = cs;
+    if (ce > 0) out.clipEnd = ce;
+  }
+
+  return out;
+}
+
+const SPAM_TRACK_RE =
+  /\b(karaoke|tribute|backing track|ringtone|8-?bit|lullaby|originally performed|as performed by|made famous by|in the style of|sound-?a-?like|instrumental version|music box version)\b/i;
+
+function normalizeSearchText(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’'`]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractBaseTitle(s) {
+  return normalizeSearchText(
+    String(s || "")
+      .replace(/\s*[\(\[][^\)\]]*[\)\]]/g, " ")
+      .replace(/\s+-\s+(remaster|radio|single|live|acoustic|bonus|deluxe|version|edit|feat|from).*$/i, "")
+  );
+}
+
+function rankAndDedupDeezerTracks(rawItems, query, targetCount = 25) {
+  const nq = normalizeSearchText(query);
+  const words = nq.split(" ").filter(Boolean);
+  const wantsSpam = SPAM_TRACK_RE.test(query);
+
+  const scored = [];
+  for (const t of rawItems) {
+    if (!t || !t.id || !t.title) continue;
+    const titleStr = String(t.title);
+    const artistStr = String((t.artist && t.artist.name) || "");
+    const nt = normalizeSearchText(titleStr);
+    const bt = extractBaseTitle(titleStr);
+    const na = normalizeSearchText(artistStr);
+    const combo = `${nt} ${na}`.trim();
+    const revCombo = `${na} ${nt}`.trim();
+    const baseCombo = `${bt} ${na}`.trim();
+    const revBaseCombo = `${na} ${bt}`.trim();
+
+    let score = Math.log10(Math.max(10, Number(t.rank) || 10)) * 55;
+
+    if (
+      na.length > 0 &&
+      nt.length > 0 &&
+      words.length >= 2 &&
+      (combo === nq || baseCombo === nq || revCombo === nq || revBaseCombo === nq)
+    ) {
+      score += 1700;
+    } else if (nt === nq) {
+      score += 1400;
+    } else if (bt === nq) {
+      score += 1150;
+    } else if (nt.startsWith(`${nq} `) || bt.startsWith(`${nq} `)) {
+      score += 480;
+    } else if (na === nq) {
+      score += 520;
+    } else if (nt.includes(nq)) {
+      score += 260;
+    } else if (na.includes(nq)) {
+      score += 240;
+    }
+
+    if (words.length > 1 && words.every((w) => combo.includes(w))) {
+      score += 340;
+    } else if (words.length > 1) {
+      const matched = words.filter((w) => combo.includes(w)).length;
+      score += matched * 55;
+    }
+
+    if (t.preview) score += 90;
+
+    if (!wantsSpam) {
+      if (SPAM_TRACK_RE.test(titleStr) || SPAM_TRACK_RE.test(artistStr)) {
+        score -= 650;
+      } else if (/\s-\s/.test(titleStr) && na) {
+        const afterDash = normalizeSearchText(titleStr.split(/\s-\s/).slice(1).join(" "));
+        if (afterDash && !na.includes(afterDash) && !afterDash.includes(na) && !/(remaster|edit|live|mix|version|acoustic|instrumental|pt|part|feat)/.test(afterDash)) {
+          score -= 420;
+        }
+      }
+    }
+
+    scored.push({ t, score, dedupKey: `${bt}||${na}` });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  const seenIds = new Set();
+  const seenPairs = new Map();
+  const out = [];
+
+  for (const item of scored) {
+    const idStr = String(item.t.id);
+    if (seenIds.has(idStr)) continue;
+    if ((seenPairs.get(item.dedupKey) || 0) >= 1) continue;
+    seenIds.add(idStr);
+    seenPairs.set(item.dedupKey, 1);
+    out.push(item.t);
+    if (out.length >= targetCount) return out;
+  }
+
+  for (const item of scored) {
+    const idStr = String(item.t.id);
+    if (seenIds.has(idStr)) continue;
+    if ((seenPairs.get(item.dedupKey) || 0) >= 2) continue;
+    seenIds.add(idStr);
+    seenPairs.set(item.dedupKey, (seenPairs.get(item.dedupKey) || 0) + 1);
+    out.push(item.t);
+    if (out.length >= targetCount) return out;
+  }
+
+  return out;
 }
 
 let spotifyTokenCache = { token: "", expiresAt: 0 };
@@ -521,7 +676,7 @@ async function getSpotifyAccessToken() {
 async function searchYouTubeApi(query) {
   if (!YOUTUBE_API_KEY) return [];
   const url =
-    `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=6` +
+    `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=25` +
     `&q=${encodeURIComponent(query)}&key=${encodeURIComponent(YOUTUBE_API_KEY)}`;
   const resp = await fetch(url);
   if (!resp.ok) return [];
@@ -545,7 +700,7 @@ async function searchYouTubeApi(query) {
 async function searchSpotifyApi(query) {
   const token = await getSpotifyAccessToken();
   if (!token) return [];
-  const url = `https://api.spotify.com/v1/search?type=track&limit=6&q=${encodeURIComponent(query)}`;
+  const url = `https://api.spotify.com/v1/search?type=track&limit=25&q=${encodeURIComponent(query)}`;
   const resp = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` }
   });
@@ -632,20 +787,29 @@ function warmDeezerPreviewCache() {
 
 async function searchDeezerApi(query) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6500);
+  const timer = setTimeout(() => controller.abort(), 7000);
   try {
-    const url = `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=8`;
-    const resp = await fetch(url, {
-      signal: controller.signal,
-      headers: { Accept: "application/json" }
-    });
-    if (!resp.ok) return [];
-    const data = await resp.json();
-    const items = Array.isArray(data.data) ? data.data : [];
-    const sorted = [...items].sort((a, b) => Number(Boolean(b && b.preview)) - Number(Boolean(a && a.preview)));
-    return sorted
-      .filter((t) => t && t.id && t.title)
-      .slice(0, 6)
+    const encoded = encodeURIComponent(query);
+    const [broadRes, strictRes] = await Promise.all([
+      fetch(`https://api.deezer.com/search/track?q=${encoded}&limit=60`, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      })
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({})),
+      fetch(`https://api.deezer.com/search/track?q=${encoded}&strict=on&limit=40`, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      })
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}))
+    ]);
+    const combined = [
+      ...(Array.isArray(broadRes.data) ? broadRes.data : []),
+      ...(Array.isArray(strictRes.data) ? strictRes.data : [])
+    ];
+    const ranked = rankAndDedupDeezerTracks(combined, query, 25);
+    return ranked
       .map((t) => {
         if (t.preview) cacheDeezerPreview(String(t.id), t.preview);
         return sanitizeSong({
@@ -653,6 +817,7 @@ async function searchDeezerApi(query) {
           id: String(t.id),
           title: t.title,
           artist: (t.artist && t.artist.name) || "",
+          duration: t.duration,
           artwork: (t.album && (t.album.cover_medium || t.album.cover)) || ""
         });
       })
@@ -663,6 +828,132 @@ async function searchDeezerApi(query) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function handleSongLinkResolve(rawUrl, res) {
+  const input = String(rawUrl || "").trim().slice(0, 500);
+  if (!input) {
+    return sendJson(res, 400, { error: "Paste a YouTube, Spotify, or Deezer song link." });
+  }
+
+  let u;
+  try {
+    u = new URL(input.startsWith("http://") || input.startsWith("https://") ? input : `https://${input}`);
+  } catch (_) {
+    return sendJson(res, 400, { error: "Please paste a valid YouTube, Spotify, or Deezer link." });
+  }
+
+  if (u.protocol !== "https:" && u.protocol !== "http:") {
+    return sendJson(res, 400, { error: "Only YouTube, Spotify, or Deezer links are supported." });
+  }
+
+  const host = u.hostname.toLowerCase();
+
+  if (
+    host === "youtu.be" ||
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "music.youtube.com"
+  ) {
+    let videoId = "";
+    if (host === "youtu.be") {
+      videoId = u.pathname.replace(/^\/+/, "").split("/")[0] || "";
+    } else if (u.pathname === "/watch") {
+      videoId = u.searchParams.get("v") || "";
+    } else {
+      const m = u.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})/);
+      if (m) videoId = m[1];
+    }
+
+    if (!YT_ID_RE.test(videoId)) {
+      return sendJson(res, 400, { error: "Could not find a valid YouTube video ID in that link." });
+    }
+
+    const startSec = parseYouTubeTime(u.searchParams.get("t") || u.searchParams.get("start"));
+    let title = "YouTube Song";
+    let artist = "YouTube";
+    let artwork = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    try {
+      const resp = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (resp.ok) {
+        const meta = await resp.json();
+        if (meta && meta.title) title = String(meta.title);
+        if (meta && meta.author_name) artist = String(meta.author_name);
+        if (meta && meta.thumbnail_url) artwork = String(meta.thumbnail_url);
+      }
+    } catch (_) {}
+
+    const song = sanitizeSong({
+      provider: "youtube",
+      id: videoId,
+      title,
+      artist,
+      artwork,
+      clipStart: startSec > 0 ? startSec : undefined
+    });
+    return sendJson(res, 200, { song });
+  }
+
+  if (host === "open.spotify.com" || host === "play.spotify.com") {
+    const m = u.pathname.match(/^\/(?:intl-[a-z-]+\/)?track\/([a-zA-Z0-9]{22})/);
+    if (!m) {
+      return sendJson(res, 400, { error: "Please paste a direct Spotify track link (open.spotify.com/track/...)." });
+    }
+    const trackId = m[1];
+    let title = "Spotify Track";
+    let artist = "Spotify";
+    let artwork = "";
+
+    try {
+      const resp = await fetch(
+        `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${trackId}`)}`,
+        { headers: { Accept: "application/json" } }
+      );
+      if (resp.ok) {
+        const meta = await resp.json();
+        if (meta && meta.title) title = String(meta.title);
+        if (meta && meta.thumbnail_url) artwork = String(meta.thumbnail_url);
+      }
+    } catch (_) {}
+
+    const song = sanitizeSong({ provider: "spotify", id: trackId, title, artist, artwork });
+    return sendJson(res, 200, { song });
+  }
+
+  if (host === "deezer.com" || host === "www.deezer.com" || host === "m.deezer.com") {
+    const m = u.pathname.match(/^\/(?:[a-z]{2}\/)?track\/(\d{1,15})/);
+    if (!m) {
+      return sendJson(res, 400, { error: "Please paste a direct Deezer track link (deezer.com/track/...)." });
+    }
+    const trackId = m[1];
+    try {
+      const resp = await fetch(`https://api.deezer.com/track/${trackId}`, {
+        headers: { Accept: "application/json" }
+      });
+      if (!resp.ok) return sendJson(res, 404, { error: "Could not load that Deezer track." });
+      const t = await resp.json();
+      if (!t || !t.id || !t.title) return sendJson(res, 404, { error: "Deezer track not found." });
+      if (t.preview) cacheDeezerPreview(trackId, t.preview);
+      const song = sanitizeSong({
+        provider: "deezer",
+        id: String(t.id),
+        title: t.title,
+        artist: (t.artist && t.artist.name) || "",
+        duration: t.duration,
+        artwork: (t.album && (t.album.cover_medium || t.album.cover)) || ""
+      });
+      return sendJson(res, 200, { song });
+    } catch (_) {
+      return sendJson(res, 502, { error: "Could not load that Deezer link right now." });
+    }
+  }
+
+  return sendJson(res, 400, { error: "Unsupported link. Try a YouTube, Spotify, or Deezer song URL." });
 }
 
 async function handleMusicSearch(query, res) {
@@ -687,7 +978,7 @@ async function handleMusicSearch(query, res) {
         if (spResults[i]) merged.push(spResults[i]);
       }
       if (merged.length > 0) {
-        return sendJson(res, 200, { results: merged.slice(0, 6) });
+        return sendJson(res, 200, { results: merged.slice(0, 25) });
       }
     }
 
@@ -759,7 +1050,7 @@ const HTML_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data: https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://i.ytimg.com https://i.scdn.co https://image-cdn-ak.spotifycdn.com https://*.mzstatic.com",
+  "img-src 'self' data: https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://i.ytimg.com https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com https://*.mzstatic.com",
   "media-src 'self' https://*.dzcdn.net https://*.deezer.com https://*.mzstatic.com",
   "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://open.spotify.com",
   "connect-src 'self'",
@@ -942,7 +1233,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 429, { error: "Please wait a moment before lighting another lantern." });
       }
       const body = await readJsonBody(req);
-      const message = cleanText(body.message, 420);
+      const message = cleanText(body.message, 1000);
       if (message.length < 2) {
         return sendJson(res, 400, { error: "Please write a few words before lighting your lantern." });
       }
@@ -1134,6 +1425,14 @@ async function handleRequest(req, res) {
       return sendJson(res, 429, { error: "Too many music searches. Please pause briefly." });
     }
     return handleMusicSearch(urlObj.searchParams.get("q") || "", res);
+  }
+
+  // 7b. GET /api/songs/resolve?url=...
+  if (req.method === "GET" && pathname === "/api/songs/resolve") {
+    if (!checkRateLimit("songs", clientIp, 45)) {
+      return sendJson(res, 429, { error: "Too many link lookups. Please pause briefly." });
+    }
+    return handleSongLinkResolve(urlObj.searchParams.get("url") || "", res);
   }
 
   // 8. GET /api/songs/stream/deezer/:id
