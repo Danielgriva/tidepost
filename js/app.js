@@ -23,7 +23,7 @@
   const PREFS_KEY = "tidepost.prefs.v1";
   const LOCAL_FALLBACK_KEY = "tidepost.harbor.v1";
   const RING_CIRCUMFERENCE = 2 * Math.PI * 22; // r=22 -> 138.23
-  const MAX_WATER_LANTERNS = 38;
+  const MAX_WATER_LANTERNS = 80;
   const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
   const SP_ID_RE = /^[a-zA-Z0-9]{22}$/;
   const DZ_ID_RE = /^\d{1,15}$/;

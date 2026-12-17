@@ -740,8 +740,9 @@ window.Tidepost = window.Tidepost || {};
         ny = 0.83;
       } else if (data.isCompanion) {
         const band = (index + 0.5) / Math.max(total, 1);
-        nx = clamp(0.11 + band * 0.78 + (Math.random() - 0.5) * 0.08, 0.08, 0.92);
-        ny = 0.54 + (index % 3) * 0.082 + Math.random() * 0.045;
+        const fracY = (index * 0.61803398875 + 0.17) % 1;
+        nx = clamp(0.07 + band * 0.86 + (Math.random() - 0.5) * 0.06, 0.05, 0.95);
+        ny = 0.505 + fracY * 0.315;
       } else {
         const spread = (index + 0.5) / Math.max(total, 1);
         nx = clamp(0.18 + spread * 0.64 + (Math.random() - 0.5) * 0.1, 0.12, 0.88);

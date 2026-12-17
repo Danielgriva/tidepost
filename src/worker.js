@@ -8,6 +8,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import DEMO_50_LANTERNS from "./demo-lanterns.json";
 
 const VALID_RITUALS = new Set(["keep", "unsaid", "letgo"]);
 const VALID_PIGMENTS = new Set([
@@ -1380,6 +1381,40 @@ export class HarborRoom extends DurableObject {
           );
         }
         this.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('seeded_v1', '1')");
+      }
+
+      const seededDemo50 = this.sql
+        .exec("SELECT value FROM meta WHERE key = 'seeded_demo_50_v1'")
+        .toArray()[0];
+
+      if (!seededDemo50) {
+        const minRow = this.sql
+          .exec("SELECT MIN(sort_order) AS min_ord FROM lanterns")
+          .toArray()[0];
+        const startOrder = (Number(minRow && minRow.min_ord) || 1) - 1;
+        for (let i = 0; i < DEMO_50_LANTERNS.length; i++) {
+          const item = DEMO_50_LANTERNS[i];
+          this.sql.exec(
+            `INSERT OR IGNORE INTO lanterns (
+              id, ritual, pigment, recipient, message, song_json,
+              allow_whispers, witness_count, created_at, released, is_seed, owner_hash, sort_order
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            item.id,
+            item.ritual,
+            item.pigment,
+            item.recipient || "",
+            item.message,
+            item.song ? JSON.stringify(item.song) : null,
+            item.allowWhispers ? 1 : 0,
+            item.witnessCount || 0,
+            item.createdAt,
+            0,
+            item.isSeed ? 1 : 0,
+            null,
+            startOrder - i
+          );
+        }
+        this.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('seeded_demo_50_v1', '1')");
       }
     });
     this.schemaReady = true;

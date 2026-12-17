@@ -17,6 +17,7 @@ const os = require("os");
 const ROOT_DIR = __dirname;
 const DATA_DIR = path.join(ROOT_DIR, "data");
 const DATA_FILE = path.join(DATA_DIR, "lanterns.json");
+const DEMO_50_LANTERNS = require("./src/demo-lanterns.json");
 
 function loadDotEnv() {
   const envPath = path.join(ROOT_DIR, ".env");
@@ -308,12 +309,31 @@ const SEED_LANTERNS = [
 
 let lanterns = [];
 
+function mergeDemoLanterns() {
+  const existingIds = new Set(lanterns.map((l) => l && l.id));
+  let added = 0;
+  for (const item of DEMO_50_LANTERNS) {
+    if (existingIds.has(item.id)) continue;
+    existingIds.add(item.id);
+    lanterns.push({
+      ...item,
+      witnessedBy: [],
+      ...(item.isSeed ? {} : { whispers: [] })
+    });
+    added += 1;
+  }
+  if (added > 0) {
+    persistStore();
+  }
+}
+
 function ensureStore() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   if (!fs.existsSync(DATA_FILE)) {
     lanterns = [...SEED_LANTERNS];
+    mergeDemoLanterns();
     persistStore();
     return;
   }
@@ -322,13 +342,16 @@ function ensureStore() {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       lanterns = parsed;
+      mergeDemoLanterns();
     } else {
       lanterns = [...SEED_LANTERNS];
+      mergeDemoLanterns();
       persistStore();
     }
   } catch (err) {
     console.error("Could not read lanterns.json, re-seeding:", err.message);
     lanterns = [...SEED_LANTERNS];
+    mergeDemoLanterns();
     persistStore();
   }
 }
