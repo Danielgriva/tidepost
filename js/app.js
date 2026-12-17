@@ -213,15 +213,15 @@
     clipIconPlay: document.getElementById("clip-icon-play"),
     clipIconPause: document.getElementById("clip-icon-pause"),
     clipPreviewLabel: document.getElementById("clip-preview-label"),
+    clipWaveStage: document.getElementById("clip-wave-stage"),
     clipWaveBars: document.getElementById("clip-wave-bars"),
     clipActiveWindow: document.getElementById("clip-active-window"),
     clipWindowTag: document.getElementById("clip-window-tag"),
-    clipStartRange: document.getElementById("clip-start-range"),
     clipTotalDur: document.getElementById("clip-total-dur"),
     clipNudgeBack: document.getElementById("clip-nudge-back"),
     clipJumpInput: document.getElementById("clip-jump-input"),
     clipNudgeFwd: document.getElementById("clip-nudge-fwd"),
-    clipPreviewFrame: document.getElementById("clip-preview-frame"),
+    ytAudioHost: document.getElementById("yt-audio-host"),
     clipFallbackWrap: document.getElementById("clip-fallback-wrap"),
     clipFallbackPreviewBtn: document.getElementById("clip-fallback-preview-btn"),
     clipFbIconPlay: document.getElementById("clip-fb-icon-play"),
@@ -362,6 +362,156 @@
   let fullSourceSeq = 0;
   let clipState = { start: 0, duration: 240, clipLen: 30, youtubeId: "" };
 
+  // Invisible audio-only YouTube controller (zero visible video in Composer & Reader)
+  const ytAudio = {
+    mode: "", // "composer" | "reader" | ""
+    videoId: "",
+    start: 0,
+    end: 30,
+    currentTime: 0,
+    playing: false,
+    ended: false,
+    iframe: null,
+    listenTimers: []
+  };
+
+  function postYtMessage(payload) {
+    if (!ytAudio.iframe || !ytAudio.iframe.contentWindow) return;
+    try {
+      ytAudio.iframe.contentWindow.postMessage(JSON.stringify(payload), "https://www.youtube.com");
+    } catch (_) { }
+  }
+
+  function sendYtCommand(func, args = []) {
+    postYtMessage({ event: "command", func, args });
+  }
+
+  function stopYtAudio(onlyMode = "") {
+    if (onlyMode && ytAudio.mode !== onlyMode) return;
+    for (const t of ytAudio.listenTimers) clearTimeout(t);
+    ytAudio.listenTimers = [];
+    ytAudio.mode = "";
+    ytAudio.videoId = "";
+    ytAudio.playing = false;
+    ytAudio.ended = false;
+    ytAudio.currentTime = 0;
+    ytAudio.iframe = null;
+    if (els.ytAudioHost) els.ytAudioHost.innerHTML = "";
+  }
+
+  function mountYtAudio(mode, videoId, startSec, endSec) {
+    stopYtAudio();
+    if (!els.ytAudioHost || !YT_ID_RE.test(videoId)) return;
+
+    ytAudio.mode = mode;
+    ytAudio.videoId = videoId;
+    ytAudio.start = Math.max(0, Math.round(startSec || 0));
+    ytAudio.end = Math.max(ytAudio.start + 1, Math.round(endSec || ytAudio.start + 30));
+    ytAudio.currentTime = ytAudio.start;
+    ytAudio.playing = false;
+    ytAudio.ended = false;
+
+    const originParam =
+      window.location.protocol === "http:" || window.location.protocol === "https:"
+        ? `&origin=${encodeURIComponent(window.location.origin)}`
+        : "";
+    const src =
+      `https://www.youtube.com/embed/${videoId}` +
+      `?autoplay=1&controls=0&rel=0&playsinline=1&enablejsapi=1&start=${ytAudio.start}&end=${ytAudio.end}${originParam}`;
+
+    const iframe = document.createElement("iframe");
+    iframe.src = src;
+    iframe.title = "Audio playback";
+    iframe.tabIndex = -1;
+    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+    iframe.addEventListener("load", () => {
+      if (ytAudio.iframe !== iframe) return;
+      const poke = () => {
+        if (ytAudio.iframe !== iframe) return;
+        postYtMessage({ event: "listening", id: 1, channel: "widget" });
+        sendYtCommand("addEventListener", ["onStateChange"]);
+      };
+      poke();
+      ytAudio.listenTimers.push(setTimeout(poke, 350));
+      ytAudio.listenTimers.push(setTimeout(poke, 950));
+    });
+
+    ytAudio.iframe = iframe;
+    els.ytAudioHost.innerHTML = "";
+    els.ytAudioHost.appendChild(iframe);
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.origin !== "https://www.youtube.com" && e.origin !== "https://www.youtube-nocookie.com") {
+      return;
+    }
+    if (!ytAudio.mode || !ytAudio.iframe) return;
+    let msg;
+    try {
+      msg = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+    } catch (_) {
+      return;
+    }
+    if (!msg || typeof msg !== "object") return;
+
+    const info = msg.info && typeof msg.info === "object" ? msg.info : null;
+    const playerState =
+      msg.event === "onStateChange" && typeof msg.info === "number"
+        ? msg.info
+        : info && typeof info.playerState === "number"
+          ? info.playerState
+          : null;
+    const currentTime = info && typeof info.currentTime === "number" ? info.currentTime : null;
+
+    if (currentTime != null && Number.isFinite(currentTime)) {
+      ytAudio.currentTime = currentTime;
+      if (ytAudio.mode === "reader") {
+        const span = Math.max(0.5, ytAudio.end - ytAudio.start);
+        const pct = Math.max(0, Math.min(100, ((currentTime - ytAudio.start) / span) * 100));
+        els.readerSongFill.style.width = `${pct.toFixed(1)}%`;
+        els.readerSongTrack.setAttribute("aria-valuenow", String(Math.round(pct)));
+        if (ytAudio.playing && currentTime >= ytAudio.end - 0.12) {
+          ytAudio.playing = false;
+          ytAudio.ended = true;
+          sendYtCommand("pauseVideo");
+          els.readerSongFill.style.width = "100%";
+          els.readerSongTrack.setAttribute("aria-valuenow", "100");
+          setLanternAudioUI(false, "Tap play to replay");
+        }
+      } else if (ytAudio.mode === "composer" && isClipPreviewPlaying) {
+        if (currentTime >= ytAudio.end - 0.15) {
+          sendYtCommand("seekTo", [ytAudio.start, true]);
+          sendYtCommand("playVideo");
+        }
+      }
+    }
+
+    if (playerState !== null) {
+      if (ytAudio.mode === "reader") {
+        if (playerState === 1) {
+          ytAudio.playing = true;
+          ytAudio.ended = false;
+          setLanternAudioUI(true, "Playing 30s clip");
+        } else if (playerState === 2) {
+          ytAudio.playing = false;
+          if (!ytAudio.ended) setLanternAudioUI(false, "Paused");
+        } else if (playerState === 0) {
+          ytAudio.playing = false;
+          ytAudio.ended = true;
+          els.readerSongFill.style.width = "100%";
+          els.readerSongTrack.setAttribute("aria-valuenow", "100");
+          setLanternAudioUI(false, "Tap play to replay");
+        }
+      } else if (ytAudio.mode === "composer" && isClipPreviewPlaying) {
+        if (playerState === 0) {
+          sendYtCommand("seekTo", [ytAudio.start, true]);
+          sendYtCommand("playVideo");
+        }
+      }
+    }
+  });
+
   function formatClockTime(totalSecs) {
     const s = Math.max(0, Math.floor(Number(totalSecs) || 0));
     const mins = Math.floor(s / 60);
@@ -417,6 +567,7 @@
   function stopAllReaderMusic() {
     readerSeekPending = false;
     activeReaderClip = { start: 0, end: 30, custom: false };
+    stopYtAudio("reader");
     try {
       lanternAudio.pause();
       lanternAudio.removeAttribute("src");
@@ -998,20 +1149,19 @@
   function stopClipPreview() {
     clearTimeout(clipPreviewDebounce);
     isClipPreviewPlaying = false;
+    stopYtAudio("composer");
     try {
       clipAudio.pause();
       clipAudio.removeAttribute("src");
       clipAudio.load();
     } catch (_) { }
-    els.clipIconPlay.hidden = false;
-    els.clipIconPause.hidden = true;
+    els.clipIconPlay.toggleAttribute("hidden", false);
+    els.clipIconPause.toggleAttribute("hidden", true);
     els.clipPreviewLabel.textContent = "Preview 30s";
     els.clipPreviewBtn.classList.remove("is-playing");
-    els.clipPreviewFrame.innerHTML = "";
-    els.clipPreviewFrame.hidden = true;
 
-    els.clipFbIconPlay.hidden = false;
-    els.clipFbIconPause.hidden = true;
+    els.clipFbIconPlay.toggleAttribute("hidden", false);
+    els.clipFbIconPause.toggleAttribute("hidden", true);
     els.clipFbPreviewLabel.textContent = "Preview 30s";
     els.clipFallbackPreviewBtn.classList.remove("is-playing");
     audio.setDucked(isLanternAudioPlaying);
@@ -1039,21 +1189,11 @@
     }
   }
 
-  function mountWholeClipPreviewIframe() {
+  function startWholeClipPreviewAudio() {
     if (!clipState.youtubeId) return;
     const cs = clipState.start;
     const ce = cs + clipState.clipLen;
-    const src =
-      `https://www.youtube.com/embed/${clipState.youtubeId}` +
-      `?autoplay=1&rel=0&modestbranding=1&playsinline=1&start=${cs}&end=${ce}`;
-    const iframe = document.createElement("iframe");
-    iframe.src = src;
-    iframe.title = `Preview 30s clip (${formatClockTime(cs)} - ${formatClockTime(ce)})`;
-    iframe.referrerPolicy = "strict-origin-when-cross-origin";
-    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
-    els.clipPreviewFrame.innerHTML = "";
-    els.clipPreviewFrame.appendChild(iframe);
-    els.clipPreviewFrame.hidden = false;
+    mountYtAudio("composer", clipState.youtubeId, cs, ce);
   }
 
   function updateWholeClipUI(refreshPreview = false) {
@@ -1064,9 +1204,13 @@
     clipState.start = Math.max(0, Math.min(maxStart, Math.round(clipState.start || 0)));
     const endSec = clipState.start + clipLen;
 
-    els.clipStartRange.min = "0";
-    els.clipStartRange.max = String(maxStart);
-    els.clipStartRange.value = String(clipState.start);
+    els.clipWaveStage.setAttribute("aria-valuemin", "0");
+    els.clipWaveStage.setAttribute("aria-valuemax", String(maxStart));
+    els.clipWaveStage.setAttribute("aria-valuenow", String(clipState.start));
+    els.clipWaveStage.setAttribute(
+      "aria-valuetext",
+      `${formatClockTime(clipState.start)} to ${formatClockTime(endSec)}`
+    );
     els.clipTotalDur.textContent = formatClockTime(dur);
     els.clipRangeLabel.textContent = `${formatClockTime(clipState.start)} – ${formatClockTime(endSec)} · ${clipLen}s`;
     els.clipWindowTag.textContent = `${clipLen}s`;
@@ -1087,27 +1231,29 @@
       bar.classList.toggle("is-in-clip", p >= sNorm && p <= eNorm);
     });
 
-    if (refreshPreview && !els.clipPreviewFrame.hidden) {
+    if (refreshPreview && isClipPreviewPlaying && ytAudio.mode === "composer") {
       clearTimeout(clipPreviewDebounce);
       clipPreviewDebounce = setTimeout(() => {
-        if (!els.clipPreviewFrame.hidden) mountWholeClipPreviewIframe();
-      }, 420);
+        if (isClipPreviewPlaying && ytAudio.mode === "composer") {
+          startWholeClipPreviewAudio();
+        }
+      }, 360);
     }
   }
 
   function toggleWholeClipPreview() {
     if (!clipState.youtubeId) return;
-    if (!els.clipPreviewFrame.hidden) {
+    if (isClipPreviewPlaying && ytAudio.mode === "composer") {
       stopClipPreview();
       return;
     }
     audio.setDucked(true);
     isClipPreviewPlaying = true;
-    els.clipIconPlay.hidden = true;
-    els.clipIconPause.hidden = false;
+    els.clipIconPlay.toggleAttribute("hidden", true);
+    els.clipIconPause.toggleAttribute("hidden", false);
     els.clipPreviewLabel.textContent = "Stop preview";
     els.clipPreviewBtn.classList.add("is-playing");
-    mountWholeClipPreviewIframe();
+    startWholeClipPreviewAudio();
   }
 
   function toggleFallbackAudioPreview() {
@@ -1119,8 +1265,8 @@
     }
     audio.setDucked(true);
     isClipPreviewPlaying = true;
-    els.clipFbIconPlay.hidden = true;
-    els.clipFbIconPause.hidden = false;
+    els.clipFbIconPlay.toggleAttribute("hidden", true);
+    els.clipFbIconPause.toggleAttribute("hidden", false);
     els.clipFbPreviewLabel.textContent = "Stop preview";
     els.clipFallbackPreviewBtn.classList.add("is-playing");
     clipAudio.src = `/api/songs/stream/deezer/${song.id}`;
@@ -1760,7 +1906,7 @@
       els.readerSongLyric.hidden = true;
     }
 
-    // 1. Whole-Song 30s Clip Player (YouTube link OR searched/linked song with resolved full-song youtubeId!)
+    // 1. Whole-Song 30s Audio-Only Player (zero visible video!)
     const resolvedYtId =
       song.provider === "youtube" && YT_ID_RE.test(song.id)
         ? song.id
@@ -1773,34 +1919,35 @@
       const ytStart = Number.isFinite(Number(song.clipStart)) ? Math.max(0, Math.round(Number(song.clipStart))) : 0;
       const ytEnd = ytStart + clipLen;
 
-      els.readerSongProvider.textContent = "30s Clip";
-      els.readerSongProvider.setAttribute("data-provider", "youtube");
-      els.readerEmbedClipBadge.textContent = `${formatClockTime(ytStart)} – ${formatClockTime(ytEnd)} · ${clipLen}s`;
-      els.readerEmbedClipBadge.hidden = false;
+      els.readerAudioTitle.textContent = song.title;
+      els.readerAudioArtist.textContent = song.artist || "";
+      if (song.artwork) {
+        els.readerSongArt.src = song.artwork;
+        els.readerSongArt.hidden = false;
+      } else {
+        els.readerSongArt.hidden = true;
+      }
 
-      els.readerSongTitle.textContent = song.title;
-      els.readerSongArtist.textContent = song.artist || "YouTube";
-      els.readerSongCredit.href =
+      const searchTerm = encodeURIComponent(`${song.title} ${song.artist || ""}`.trim());
+      els.readerYtListen.href =
         ytStart > 0
           ? `https://www.youtube.com/watch?v=${resolvedYtId}&t=${ytStart}s`
           : `https://www.youtube.com/watch?v=${resolvedYtId}`;
-      els.readerSongCredit.textContent = "Open full song ↗";
+      els.readerSpListen.href =
+        song.provider === "spotify" && SP_ID_RE.test(song.id)
+          ? `https://open.spotify.com/track/${song.id}`
+          : `https://open.spotify.com/search/${searchTerm}`;
 
-      const iframe = document.createElement("iframe");
-      iframe.loading = "eager";
-      iframe.referrerPolicy = "strict-origin-when-cross-origin";
-      els.readerEmbedFrame.classList.add("is-youtube");
-      iframe.src =
-        `https://www.youtube.com/embed/${resolvedYtId}` +
-        `?autoplay=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&start=${ytStart}&end=${ytEnd}`;
-      iframe.title = `${song.title} (${formatClockTime(ytStart)} – ${formatClockTime(ytEnd)})`;
-      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
-      iframe.allowFullscreen = true;
+      activeReaderClip = { start: ytStart, end: ytEnd, custom: true };
+      els.readerAudioClipBadge.textContent = `${formatClockTime(ytStart)} – ${formatClockTime(ytEnd)} · ${clipLen}s`;
+      els.readerAudioClipBadge.hidden = false;
 
-      els.readerEmbedFrame.appendChild(iframe);
-      els.readerEmbedWrap.hidden = false;
+      els.readerAudioPlayer.hidden = false;
       els.readerSongCard.hidden = false;
+
       audio.setDucked(true);
+      setLanternAudioUI(false, "Starting 30s clip...");
+      mountYtAudio("reader", resolvedYtId, ytStart, ytEnd);
       return;
     }
 
@@ -2192,6 +2339,22 @@
   }
 
   function toggleReaderAudioPlay() {
+    if (ytAudio.mode === "reader" && ytAudio.videoId) {
+      if (isLanternAudioPlaying || ytAudio.playing) {
+        ytAudio.playing = false;
+        sendYtCommand("pauseVideo");
+        setLanternAudioUI(false, "Paused");
+      } else {
+        if (ytAudio.ended || ytAudio.currentTime < ytAudio.start - 0.15 || ytAudio.currentTime >= ytAudio.end - 0.25) {
+          ytAudio.ended = false;
+          sendYtCommand("seekTo", [ytAudio.start, true]);
+          els.readerSongFill.style.width = "0%";
+        }
+        sendYtCommand("playVideo");
+        setLanternAudioUI(true, "Playing 30s clip");
+      }
+      return;
+    }
     if (!lanternAudio.src) return;
     if (isLanternAudioPlaying) {
       lanternAudio.pause();
@@ -2371,9 +2534,98 @@
     if (!els.songLinkError.hidden) els.songLinkError.hidden = true;
   });
 
-  els.clipStartRange.addEventListener("input", () => {
-    clipState.start = parseInt(els.clipStartRange.value, 10) || 0;
-    updateWholeClipUI(true);
+  // Direct full-30s window grab + click-anywhere-to-jump interaction on waveform bar
+  let clipDrag = { active: false, pointerId: null, grabOffsetSec: 0 };
+
+  function pointerClientXToSec(clientX) {
+    const rect = els.clipWaveStage.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return ratio * Math.max(10, clipState.duration || 240);
+  }
+
+  els.clipWaveStage.addEventListener("pointerdown", (e) => {
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    const dur = Math.max(10, clipState.duration || 240);
+    const clipLen = clipState.clipLen || 30;
+    const maxStart = Math.max(0, dur - clipLen);
+    const pointerSec = pointerClientXToSec(e.clientX);
+    const winRect = els.clipActiveWindow.getBoundingClientRect();
+
+    const insideBox =
+      (e.clientX >= winRect.left - 4 && e.clientX <= winRect.right + 4) ||
+      (pointerSec >= clipState.start && pointerSec <= clipState.start + clipLen);
+
+    if (insideBox) {
+      // Grabbed anywhere inside the 30-second window -> hold exact offset with zero jump
+      clipDrag = {
+        active: true,
+        pointerId: e.pointerId,
+        grabOffsetSec: pointerSec - clipState.start
+      };
+    } else {
+      // Clicked outside the 30-second window -> immediately jump window centered on click
+      const jumpedStart = Math.max(0, Math.min(maxStart, Math.round(pointerSec - clipLen / 2)));
+      clipState.start = jumpedStart;
+      updateWholeClipUI(true);
+      clipDrag = {
+        active: true,
+        pointerId: e.pointerId,
+        grabOffsetSec: pointerSec - jumpedStart
+      };
+    }
+
+    els.clipWaveStage.classList.add("is-dragging");
+    try {
+      els.clipWaveStage.setPointerCapture(e.pointerId);
+    } catch (_) { }
+  });
+
+  els.clipWaveStage.addEventListener("pointermove", (e) => {
+    if (!clipDrag.active || e.pointerId !== clipDrag.pointerId) return;
+    const dur = Math.max(10, clipState.duration || 240);
+    const maxStart = Math.max(0, dur - (clipState.clipLen || 30));
+    const pointerSec = pointerClientXToSec(e.clientX);
+    const nextStart = Math.max(0, Math.min(maxStart, Math.round(pointerSec - clipDrag.grabOffsetSec)));
+    if (nextStart !== clipState.start) {
+      clipState.start = nextStart;
+      updateWholeClipUI(true);
+    }
+  });
+
+  const endClipDrag = (e) => {
+    if (!clipDrag.active || (e.pointerId != null && e.pointerId !== clipDrag.pointerId)) return;
+    clipDrag.active = false;
+    clipDrag.pointerId = null;
+    els.clipWaveStage.classList.remove("is-dragging");
+    try {
+      els.clipWaveStage.releasePointerCapture(e.pointerId);
+    } catch (_) { }
+  };
+  els.clipWaveStage.addEventListener("pointerup", endClipDrag);
+  els.clipWaveStage.addEventListener("pointercancel", endClipDrag);
+
+  els.clipWaveStage.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 5 : 1;
+    const maxStart = Math.max(0, (clipState.duration || 240) - (clipState.clipLen || 30));
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      clipState.start = Math.max(0, clipState.start - step);
+      updateWholeClipUI(true);
+    } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      e.preventDefault();
+      clipState.start = Math.min(maxStart, clipState.start + step);
+      updateWholeClipUI(true);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      clipState.start = 0;
+      updateWholeClipUI(true);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      clipState.start = maxStart;
+      updateWholeClipUI(true);
+    }
   });
 
   els.clipNudgeBack.addEventListener("click", () => {
@@ -2438,10 +2690,18 @@
   });
   els.readerSongPlay.addEventListener("click", toggleReaderAudioPlay);
   els.readerSongTrack.addEventListener("click", (e) => {
-    if (!lanternAudio.src || !lanternAudio.duration) return;
     const rect = els.readerSongTrack.getBoundingClientRect();
     if (!rect.width) return;
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    if (ytAudio.mode === "reader" && ytAudio.videoId) {
+      const targetSec = ytAudio.start + ratio * Math.max(1, ytAudio.end - ytAudio.start);
+      ytAudio.ended = false;
+      sendYtCommand("seekTo", [targetSec, true]);
+      sendYtCommand("playVideo");
+      els.readerSongFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+      return;
+    }
+    if (!lanternAudio.src || !lanternAudio.duration) return;
     const { start, end } = getReaderClipBounds();
     try {
       lanternAudio.currentTime = start + ratio * (end - start);

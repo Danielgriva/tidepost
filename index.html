@@ -18,8 +18,8 @@
     href="https://fonts.googleapis.com/css2?family=Karla:wght@400;500;600&family=Shippori+Mincho:wght@400;500;600&display=swap"
     rel="stylesheet" />
 
-  <link rel="stylesheet" href="styles/tokens.css?v=16" />
-  <link rel="stylesheet" href="styles/main.css?v=16" />
+  <link rel="stylesheet" href="styles/tokens.css?v=17" />
+  <link rel="stylesheet" href="styles/main.css?v=17" />
 </head>
 
 <body>
@@ -282,18 +282,18 @@
                     </button>
                   </div>
 
-                  <div class="clip-wave-stage clip-wave-stage-whole" id="clip-wave-stage">
+                  <div class="clip-wave-stage clip-wave-stage-whole" id="clip-wave-stage"
+                    role="slider" tabindex="0" aria-label="Choose 30-second clip start time"
+                    aria-valuemin="0" aria-valuemax="210" aria-valuenow="0">
                     <div class="clip-wave-bars" id="clip-wave-bars" aria-hidden="true"></div>
                     <div class="clip-active-window" id="clip-active-window" aria-hidden="true">
                       <span class="clip-window-tag" id="clip-window-tag">30s</span>
                     </div>
-                    <input type="range" id="clip-start-range" class="clip-range-input clip-range-whole"
-                      min="0" max="210" step="1" value="0" aria-label="Choose 30-second clip start time" />
                   </div>
 
                   <div class="clip-scale-row">
                     <span>0:00</span>
-                    <span class="clip-hint-text">Slide the 30s window anywhere in the whole song</span>
+                    <span class="clip-hint-text">Drag the 30s box or click anywhere on the bar to jump</span>
                     <span id="clip-total-dur">4:00</span>
                   </div>
 
@@ -306,8 +306,6 @@
                     </label>
                     <button type="button" class="clip-nudge-btn" id="clip-nudge-fwd" aria-label="Move 5 seconds later">+5s</button>
                   </div>
-
-                  <div class="clip-yt-preview-frame" id="clip-preview-frame" hidden></div>
                 </div>
 
                 <!-- Graceful Fallback (only if full-song match unavailable) -->
@@ -634,11 +632,13 @@
     </div>
   </main>
 
+  <div class="yt-audio-host" id="yt-audio-host" aria-hidden="true"></div>
+
   <script src="js/prompts.js?v=14"></script>
   <script src="js/audio.js?v=10"></script>
   <script src="js/harbor.js?v=14"></script>
   <script src="js/keepsake.js?v=15"></script>
-  <script src="js/app.js?v=16"></script>
+  <script src="js/app.js?v=17"></script>
 </body>
 
 </html>
