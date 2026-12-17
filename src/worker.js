@@ -811,34 +811,23 @@ function parseClockDurationText(str) {
   return 0;
 }
 
-async function fetchYouTubeVideoDuration(videoId) {
+async function fetchYouTubeVideoDuration(videoId, titleHint = "") {
   if (!YT_ID_RE.test(videoId)) return 0;
 
-  // Search by exact videoId via YouTube results (works reliably from Cloudflare edge IPs!)
-  try {
-    const hits = await searchYouTubeCandidatesFromHtml(videoId);
-    const exact = hits.find((h) => h.youtubeId === videoId && h.duration >= 5);
-    if (exact) return exact.duration;
-  } catch (_) {}
-
-  try {
-    const resp = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-      headers: {
-        "Accept-Language": "en-US,en;q=0.9",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-      },
-      signal: AbortSignal.timeout(4500)
-    });
-    if (resp.ok) {
-      const html = await resp.text();
-      const m = html.match(/"lengthSeconds":"(\d{1,5})"/);
-      if (m) {
-        const secs = parseInt(m[1], 10);
-        if (secs >= 5 && secs <= 7200) return secs;
+  // 1. Search by exact video title via YouTube results (works reliably from Cloudflare edge IPs!)
+  const queries = [titleHint, videoId].filter((q) => q && q.trim().length >= 3);
+  for (const q of queries) {
+    try {
+      const hits = await searchYouTubeCandidatesFromHtml(q);
+      const exact = hits.find((h) => h.youtubeId === videoId && h.duration >= 5);
+      if (exact) return exact.duration;
+      if (q === titleHint && hits.length > 0 && hits[0].duration >= 20) {
+        return hits[0].duration;
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
+  // 2. Fallback to Invidious search/video metadata
   try {
     const inv = await fetch(`https://invidious.f5.si/api/v1/videos/${videoId}?fields=lengthSeconds`, {
       headers: { Accept: "application/json" },
@@ -848,6 +837,25 @@ async function fetchYouTubeVideoDuration(videoId) {
       const data = await inv.json();
       const secs = Number(data && data.lengthSeconds);
       if (Number.isFinite(secs) && secs >= 5 && secs <= 7200) return Math.round(secs);
+    }
+  } catch (_) {}
+
+  // 3. Watch page fallback (works on non-datacenter IPs)
+  try {
+    const resp = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      headers: {
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+      },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (resp.ok) {
+      const html = await resp.text();
+      const m = html.match(/"lengthSeconds":"(\d{1,5})"/);
+      if (m) {
+        const secs = parseInt(m[1], 10);
+        if (secs >= 5 && secs <= 7200) return secs;
+      }
     }
   } catch (_) {}
 
@@ -1098,21 +1106,20 @@ async function handleSongLinkResolve(rawUrl, ctx) {
     let artist = "YouTube";
     let artwork = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-    const [oembedRes, durationSecs] = await Promise.all([
-      fetch(
-        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
-        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5500) }
-      )
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-      fetchYouTubeVideoDuration(videoId)
-    ]);
+    const oembedRes = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5500) }
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
 
     if (oembedRes) {
       if (oembedRes.title) title = String(oembedRes.title);
       if (oembedRes.author_name) artist = String(oembedRes.author_name);
       if (oembedRes.thumbnail_url) artwork = String(oembedRes.thumbnail_url);
     }
+
+    const durationSecs = await fetchYouTubeVideoDuration(videoId, title !== "YouTube Song" ? title : "");
 
     const song = sanitizeSong({
       provider: "youtube",
