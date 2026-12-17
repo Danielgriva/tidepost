@@ -567,20 +567,22 @@ window.Tidepost = window.Tidepost || {};
         driftY: (Math.random() - 0.5) * 0.008
       }));
 
-      // Infinite stream of ~110 tiny distant background lanterns spanning all 8 luminous pigments
+      // Infinite stream of ~132 tiny drifting background lanterns spanning all 8 luminous pigments
       const distantPigmentWeights = [0, 1, 2, 3, 4, 5, 6, 7, 0, 2, 3, 4, 5, 6];
-      this.distantLanterns = Array.from({ length: 112 }, (_, i) => {
+      const distantTotal = 132;
+      this.distantLanterns = Array.from({ length: distantTotal }, (_, i) => {
         const pigment = PIGMENTS[distantPigmentWeights[i % distantPigmentWeights.length] % PIGMENTS.length];
         // Distribute across depth [0..1] evenly with slight organic jitter
-        const dist = (i / 112 + rand() * (1 / 112)) % 1;
+        const dist = (i / distantTotal + rand() * (1 / distantTotal)) % 1;
         return {
           dist,
           lane: (rand() - 0.5) * 2, // -1..1 lateral distribution across cove
-          speed: 0.012 + rand() * 0.014,
-          size: 0.78 + rand() * 0.44,
+          speed: 0.009 + rand() * 0.011,
+          size: 0.78 + rand() * 0.42,
           phase: rand() * Math.PI * 2,
           flickerSpeed: 2.2 + rand() * 3.4,
           swayAmp: 0.004 + rand() * 0.008,
+          mobileKeep: i % 3 !== 2, // Keeps ~88 lanterns across FULL foreground-to-horizon depth on mobile
           pigment
         };
       });
@@ -1034,10 +1036,10 @@ window.Tidepost = window.Tidepost || {};
         }
       }
 
-      // 2b. Infinite stream of distant fading background lanterns
-      const distantCount = this.isMobile ? 68 : this.distantLanterns.length;
-      for (let i = 0; i < distantCount; i++) {
+      // 2b. Infinite stream of distant fading background lanterns (full depth on both desktop & mobile)
+      for (let i = 0; i < this.distantLanterns.length; i++) {
         const d = this.distantLanterns[i];
+        if (this.isMobile && !d.mobileKeep) continue;
         d.dist += d.speed * dt * motionScale;
         if (d.dist >= 1) {
           d.dist -= 1;
@@ -2085,29 +2087,29 @@ window.Tidepost = window.Tidepost || {};
       }
       const searchDim = this.highlightIds ? 0.42 : 1;
       const atmoVis = 0.55 + a.villageGlow * 0.45;
-      const channelCenter = 0.53;
-      const count = this.isMobile ? 68 : this.distantLanterns.length;
+      const channelCenter = this.isMobile ? 0.5 : 0.53;
 
       ctx.save();
       ctx.lineCap = "round";
 
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < this.distantLanterns.length; i++) {
         const d = this.distantLanterns[i];
-        const p = 1 - d.dist; // 1 = closer mid-far water, 0 = vanishing horizon
-        const fadeIn = smoothstep(d.dist / 0.14);
-        const fadeOut = Math.pow(1 - smoothstep((d.dist - 0.18) / 0.82), 1.35);
+        if (this.isMobile && !d.mobileKeep) continue;
+        const p = 1 - d.dist; // 1 = bottom foreground water, 0 = vanishing horizon
+        const fadeIn = smoothstep(d.dist / 0.06);
+        const fadeOut = Math.pow(1 - smoothstep((d.dist - 0.2) / 0.8), 1.35);
         const flicker = 0.84 + 0.16 * Math.sin(this.time * d.flickerSpeed + d.phase);
         const alpha = fadeIn * fadeOut * flicker * searchDim * atmoVis * 0.86;
         if (alpha <= 0.015) continue;
 
-        const y = horizonY + 2 + Math.pow(p, 2.35) * waterH * 0.52;
-        const spread = 0.14 + Math.pow(p, 0.78) * 0.4;
+        const y = horizonY + 2 + Math.pow(p, 2.05) * waterH * 1.03;
+        const spread = (this.isMobile ? 0.18 : 0.14) + Math.pow(p, 0.74) * (this.isMobile ? 0.38 : 0.42);
         const sway = Math.sin(this.time * 0.48 + d.phase) * d.swayAmp * (0.4 + p);
         const nx = channelCenter + d.lane * spread + sway;
         if (nx < -0.02 || nx > 1.02) continue;
         const x = nx * w;
 
-        const scale = (0.14 + Math.pow(p, 1.35) * 0.52) * d.size;
+        const scale = (0.14 + Math.pow(p, 1.55) * 0.58) * d.size * (this.isMobile ? 0.92 : 1);
         const bodyW = Math.max(1.5, 11.5 * scale);
         const bodyH = Math.max(1.8, 13.5 * scale);
 
