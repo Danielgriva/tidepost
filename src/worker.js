@@ -26,7 +26,7 @@ const SP_ID_RE = /^[a-zA-Z0-9]{22}$/;
 const DZ_ID_RE = /^\d{1,15}$/;
 const HARSH_WORDS_RE = /\b(kill\s+yourself|kys|go\s+die)\b/i;
 
-const MAX_BODY_BYTES = 16384;
+const MAX_BODY_BYTES = 32768;
 const MAX_STORED_LANTERNS = 500;
 const MAX_WITNESS_KEYS = 5000;
 const MAX_WHISPERS_PER_LANTERN = 60;
@@ -1605,7 +1605,7 @@ export class HarborRoom extends DurableObject {
           return jsonResponse({ error: "Please wait a moment before lighting another lantern." }, 429);
         }
         const body = await readJsonBody(request);
-        const message = cleanText(body.message, 1000);
+        const message = cleanText(body.message, 5000);
         if (message.length < 2) {
           return jsonResponse(
             { error: "Please write a few words before lighting your lantern." },

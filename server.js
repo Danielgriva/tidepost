@@ -1365,7 +1365,7 @@ function sendBodyError(res, err, fallbackMsg) {
   return sendJson(res, status, { error: (err && err.message) || fallbackMsg });
 }
 
-function readJsonBody(req, maxBytes = 16384) {
+function readJsonBody(req, maxBytes = 32768) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let settled = false;
@@ -1517,7 +1517,7 @@ async function handleRequest(req, res) {
         return sendJson(res, 429, { error: "Please wait a moment before lighting another lantern." });
       }
       const body = await readJsonBody(req);
-      const message = cleanText(body.message, 1000);
+      const message = cleanText(body.message, 5000);
       if (message.length < 2) {
         return sendJson(res, 400, { error: "Please write a few words before lighting your lantern." });
       }

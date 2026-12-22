@@ -2091,7 +2091,7 @@
       els.composerSheet.classList.remove("is-launching");
       els.messageInput.value = "";
       els.recipientInput.value = "";
-      els.charCount.textContent = "0 / 1000";
+      els.charCount.textContent = "0 / 5000";
       els.promptWhisper.hidden = true;
       setSelectedSong(null);
       holdCompleted = false;
@@ -2728,7 +2728,7 @@
   els.promptCycleBtn.addEventListener("click", cyclePrompt);
 
   els.messageInput.addEventListener("input", () => {
-    els.charCount.textContent = `${els.messageInput.value.length} / 1000`;
+    els.charCount.textContent = `${els.messageInput.value.length} / 5000`;
     if (els.composerError.textContent) els.composerError.textContent = "";
   });
 

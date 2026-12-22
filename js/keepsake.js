@@ -675,7 +675,7 @@ window.Tidepost = window.Tidepost || {};
       cursorY += 54;
     }
 
-    // Main inscription (dynamically sized cleanly for messages up to 1000 chars)
+    // Main inscription (dynamically sized cleanly for messages up to 5000 chars)
     const message = (lantern.message || "").trim();
     const len = message.length;
     const fontSize =
