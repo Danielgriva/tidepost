@@ -3031,8 +3031,10 @@
   renderPigmentSwatches();
   selectRitual("keep");
   selectPigment("beeswax");
-  document.documentElement.setAttribute("data-atmosphere", ATMOSPHERES[0].id);
-  els.tideNote.textContent = ATMOSPHERES[0].tideNote;
+  const initialAtmo = harbor.getCurrentAtmosphere ? harbor.getCurrentAtmosphere() : ATMOSPHERES[0];
+  document.documentElement.setAttribute("data-atmosphere", initialAtmo.id);
+  els.tideNote.textContent = initialAtmo.tideNote;
+  audio.setAtmosphere(initialAtmo.id);
   applyCompanions(state.showSeededCompany, false);
   armFirstGestureMusic();
   harbor.start();

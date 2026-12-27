@@ -1,7 +1,8 @@
 /* Tidepost — Living Shin-Hanga Harbor Canvas & Buoyancy Engine
- * Features an automatic coastal weather/time cycle (Blue Hour -> Soft Rain -> Still Mist -> First Light),
- * distant coastal city skyline with twinkling lights & water reflections, lighthouse sweep,
- * shimmering lantern reflections, perspective ripples, rain, fireflies, and search highlighting.
+ * Features a realistic 24-hour coastal day-night cycle (sun & moon arcs, dawn, daylight,
+ * golden hour, sunset, blue hour, starry midnight with Milky Way & shooting stars),
+ * coastal village lights & water reflections, lighthouse sweep, shimmering lantern reflections,
+ * perspective ripples, fireflies, and search highlighting — engineered for smooth high FPS.
  */
 
 window.Tidepost = window.Tidepost || {};
@@ -49,6 +50,7 @@ window.Tidepost = window.Tidepost || {};
   function parseAtmo(atmo) {
     return {
       id: atmo.id,
+      hour: typeof atmo.hour === "number" ? atmo.hour : 0,
       label: atmo.label,
       tideNote: atmo.tideNote,
       skyTop: hexToRgb(atmo.skyTop),
@@ -61,12 +63,18 @@ window.Tidepost = window.Tidepost || {};
       hillFar: hexToRgb(atmo.hillFar),
       hillNear: hexToRgb(atmo.hillNear),
       moonColor: hexToRgb(atmo.moonColor),
+      sunColor: hexToRgb(atmo.sunColor || "#fff4d2"),
+      cloudTint: hexToRgb(atmo.cloudTint || "#9ea8be"),
+      cloudAlpha: typeof atmo.cloudAlpha === "number" ? atmo.cloudAlpha : 0.3,
       mistAlpha: atmo.mistAlpha,
       starAlpha: atmo.starAlpha,
+      milkyWayAlpha: typeof atmo.milkyWayAlpha === "number" ? atmo.milkyWayAlpha : 0,
       rainCount: atmo.rainCount,
       fireflyCount: atmo.fireflyCount,
       lighthouseAlpha: atmo.lighthouseAlpha,
       moonAlpha: atmo.moonAlpha,
+      sunAlpha: typeof atmo.sunAlpha === "number" ? atmo.sunAlpha : 0,
+      daylight: typeof atmo.daylight === "number" ? atmo.daylight : 0,
       villageGlow: atmo.villageGlow
     };
   }
@@ -96,16 +104,22 @@ window.Tidepost = window.Tidepost || {};
       this._distantNeedsSort = true;
       this._lastMoonKey = "";
 
-      // Automatic continuous coastal atmosphere cycle:
-      // Each phase holds smoothly then crossfades over ~12s into the next mood
-      this.parsedAtmos = ATMOSPHERES.map(parseAtmo);
-      this.cyclePhaseDuration = 36; // seconds per mood (24s hold + 12s crossfade)
-      this.cycleClock = 0;
-      this.activeAtmoIndex = 0;
-      this.currentAtmo = this._blendAtmos(this.parsedAtmos[0], this.parsedAtmos[0], 0);
+      // Realistic accelerated 24-hour coastal day-night cycle:
+      // 216 seconds (3m 36s) per full 24h day (~9s per simulated hour), starting at Blue Hour (19.6)
+      // so visitors arrive to glowing lanterns & emerging stars, then move through starry midnight,
+      // dawn mist, sunrise, crisp coastal midday, golden hour, sunset, and back to dusk.
+      this.parsedAtmos = ATMOSPHERES.map(parseAtmo).sort((a, b) => a.hour - b.hour);
+      this.dayCycleDuration = 216;
+      this.cycleHour = 19.6;
+      this.activeAtmoIndex = -1;
+      this.currentAtmo = this._sampleDayCycle(this.cycleHour);
+      this.activeAtmoIndex = this._findDominantAtmoIndex(this.cycleHour);
 
       // Entities
-      this.stars = [];
+      this.twinkleStars = [];
+      this.starReflections = [];
+      this.shootingStar = null;
+      this.nextShootingStarIn = 10 + Math.random() * 10;
       this.clouds = [];
       this.cityBuildings = [];
       this.promenadeLights = [];
@@ -138,8 +152,17 @@ window.Tidepost = window.Tidepost || {};
       this.breathActive = false;
       this.breathPhase = 0;
 
-      this._backdropCanvas = null;
-      this._backdropKey = "";
+      // Split offscreen caches for silky 60fps:
+      // _skyCanvas (1x res, re-baked ~1x/sec), _starfieldCanvas & _milkyWayCanvas (built once per resize),
+      // _landscapeCanvas (hills/village/ocean, re-baked ~1x/sec so sun/moon/stars sit naturally behind hills!)
+      this._skyCanvas = null;
+      this._skyKey = "";
+      this._landscapeCanvas = null;
+      this._landscapeKey = "";
+      this._starfieldCanvas = null;
+      this._milkyWayCanvas = null;
+      this._starfieldKey = "";
+
       this._buildSprites();
       this._initStaticScenery();
       this.resize();
@@ -291,10 +314,22 @@ window.Tidepost = window.Tidepost || {};
         [1, "rgba(244, 184, 92, 0)"]
       ]);
 
-      this.cloudSprite = this._makeRadialSprite(96, [
-        [0, "rgba(232, 168, 162, 0.72)"],
-        [0.48, "rgba(164, 134, 172, 0.28)"],
-        [1, "rgba(130, 118, 160, 0)"]
+      this.cloudDaySprite = this._makeRadialSprite(96, [
+        [0, "rgba(255, 255, 255, 0.78)"],
+        [0.46, "rgba(232, 242, 250, 0.36)"],
+        [1, "rgba(220, 234, 246, 0)"]
+      ]);
+
+      this.cloudWarmSprite = this._makeRadialSprite(96, [
+        [0, "rgba(252, 186, 150, 0.78)"],
+        [0.48, "rgba(218, 134, 146, 0.34)"],
+        [1, "rgba(176, 118, 148, 0)"]
+      ]);
+
+      this.cloudNightSprite = this._makeRadialSprite(96, [
+        [0, "rgba(86, 110, 146, 0.56)"],
+        [0.5, "rgba(48, 66, 98, 0.24)"],
+        [1, "rgba(28, 42, 68, 0)"]
       ]);
 
       this.portLampSprite = this._makeRadialSprite(32, [
@@ -310,10 +345,59 @@ window.Tidepost = window.Tidepost || {};
       ]);
 
       this.moonHaloSprite = this._makeRadialSprite(128, [
-        [0, "rgba(255, 240, 206, 0.94)"],
-        [0.36, "rgba(232, 212, 196, 0.26)"],
-        [1, "rgba(220, 196, 188, 0)"]
+        [0, "rgba(255, 242, 212, 0.94)"],
+        [0.36, "rgba(232, 214, 198, 0.26)"],
+        [1, "rgba(220, 198, 188, 0)"]
       ]);
+
+      this.sunCoreSprite = this._makeRadialSprite(96, [
+        [0, "rgba(255, 254, 246, 1)"],
+        [0.24, "rgba(255, 250, 232, 0.98)"],
+        [0.34, "rgba(255, 232, 178, 0.52)"],
+        [0.62, "rgba(255, 212, 142, 0.14)"],
+        [1, "rgba(255, 200, 128, 0)"]
+      ]);
+
+      this.sunDayBloomSprite = this._makeRadialSprite(160, [
+        [0, "rgba(255, 252, 236, 0.72)"],
+        [0.3, "rgba(255, 242, 204, 0.26)"],
+        [0.65, "rgba(246, 234, 210, 0.08)"],
+        [1, "rgba(240, 230, 214, 0)"]
+      ]);
+
+      this.sunWarmBloomSprite = this._makeRadialSprite(160, [
+        [0, "rgba(255, 218, 146, 0.84)"],
+        [0.28, "rgba(252, 158, 102, 0.38)"],
+        [0.62, "rgba(224, 118, 104, 0.12)"],
+        [1, "rgba(210, 108, 106, 0)"]
+      ]);
+
+      this.starCoolSprite = this._makeRadialSprite(32, [
+        [0, "rgba(244, 250, 255, 1)"],
+        [0.25, "rgba(204, 228, 255, 0.52)"],
+        [0.6, "rgba(180, 212, 250, 0.12)"],
+        [1, "rgba(180, 212, 250, 0)"]
+      ]);
+
+      this.starWarmSprite = this._makeRadialSprite(32, [
+        [0, "rgba(255, 252, 242, 1)"],
+        [0.25, "rgba(255, 232, 192, 0.52)"],
+        [0.6, "rgba(255, 210, 152, 0.12)"],
+        [1, "rgba(255, 210, 152, 0)"]
+      ]);
+
+      // Vertical linear-fade mist sprite (eliminates per-frame createLinearGradient in render())
+      const mistC = document.createElement("canvas");
+      mistC.width = 4;
+      mistC.height = 128;
+      const mCtx = mistC.getContext("2d");
+      const mg = mCtx.createLinearGradient(0, 0, 0, 128);
+      mg.addColorStop(0, "rgba(224, 232, 240, 0)");
+      mg.addColorStop(0.5, "rgba(224, 232, 240, 0.55)");
+      mg.addColorStop(1, "rgba(224, 232, 240, 0)");
+      mCtx.fillStyle = mg;
+      mCtx.fillRect(0, 0, 4, 128);
+      this.mistBandSprite = mistC;
     }
 
     setBackgroundMode(active) {
@@ -332,14 +416,86 @@ window.Tidepost = window.Tidepost || {};
         hillFar: lerpRgb(a.hillFar, b.hillFar, t),
         hillNear: lerpRgb(a.hillNear, b.hillNear, t),
         moonColor: lerpRgb(a.moonColor, b.moonColor, t),
+        sunColor: lerpRgb(a.sunColor, b.sunColor, t),
+        cloudTint: lerpRgb(a.cloudTint, b.cloudTint, t),
+        cloudAlpha: lerp(a.cloudAlpha, b.cloudAlpha, t),
         mistAlpha: lerp(a.mistAlpha, b.mistAlpha, t),
         starAlpha: lerp(a.starAlpha, b.starAlpha, t),
+        milkyWayAlpha: lerp(a.milkyWayAlpha, b.milkyWayAlpha, t),
         rainCount: lerp(a.rainCount, b.rainCount, t),
         fireflyCount: lerp(a.fireflyCount, b.fireflyCount, t),
         lighthouseAlpha: lerp(a.lighthouseAlpha, b.lighthouseAlpha, t),
         moonAlpha: lerp(a.moonAlpha, b.moonAlpha, t),
+        sunAlpha: lerp(a.sunAlpha, b.sunAlpha, t),
+        daylight: lerp(a.daylight, b.daylight, t),
         villageGlow: lerp(a.villageGlow, b.villageGlow, t)
       };
+    }
+
+    _sampleDayCycle(hour) {
+      const h = ((hour % 24) + 24) % 24;
+      const list = this.parsedAtmos;
+      const n = list.length;
+      if (n === 1) return this._blendAtmos(list[0], list[0], 0);
+
+      let idxA = n - 1;
+      for (let i = 0; i < n; i++) {
+        if (list[i].hour <= h) idxA = i;
+        else break;
+      }
+      const idxB = (idxA + 1) % n;
+      const a = list[idxA];
+      const b = list[idxB];
+      const hA = a.hour;
+      const hB = idxB === 0 ? b.hour + 24 : b.hour;
+      const hCur = h < hA ? h + 24 : h;
+      const span = Math.max(0.001, hB - hA);
+      const t = smoothstep((hCur - hA) / span);
+      return this._blendAtmos(a, b, t);
+    }
+
+    _findDominantAtmoIndex(hour) {
+      const h = ((hour % 24) + 24) % 24;
+      const list = this.parsedAtmos;
+      let bestIdx = 0;
+      let bestDist = 99;
+      for (let i = 0; i < list.length; i++) {
+        let d = Math.abs(h - list[i].hour);
+        if (d > 12) d = 24 - d;
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    }
+
+    getCurrentAtmosphere() {
+      const parsed = this.parsedAtmos[this.activeAtmoIndex] || this.parsedAtmos[0];
+      return ATMOSPHERES.find((item) => item.id === parsed.id) || ATMOSPHERES[0];
+    }
+
+    _getSunArc(w, horizonY) {
+      // Genuine East-to-West solar arc: sunrise ~5:40, solar noon ~12:15, sunset ~18:50
+      const progress = (this.cycleHour - 5.65) / 13.2;
+      const inRange = progress > -0.06 && progress < 1.06;
+      const elevation = inRange ? Math.sin(clamp(progress, 0, 1) * Math.PI) : -1;
+      const x = w * lerp(0.15, 0.85, clamp(progress, -0.04, 1.04));
+      const y = horizonY + 12 - Math.max(-0.18, elevation) * (horizonY * 0.82);
+      // Warmth factor is highest near horizon (sunrise/sunset Rayleigh scattering) and drops toward noon
+      const warmth = clamp(1 - Math.max(0, elevation) * 1.45, 0, 1);
+      return { x, y, elevation, progress, warmth, visible: elevation > -0.04 };
+    }
+
+    _getMoonArc(w, horizonY) {
+      // Genuine East-to-West lunar arc: rises ~18:20, peaks ~00:30, sets ~06:40
+      const nightHours = ((this.cycleHour - 18.33) + 24) % 24;
+      const progress = nightHours / 12.34;
+      const inRange = progress > -0.04 && progress < 1.04;
+      const elevation = inRange ? Math.sin(clamp(progress, 0, 1) * Math.PI) : -1;
+      const x = w * lerp(0.16, 0.84, clamp(progress, -0.03, 1.03));
+      const y = horizonY + 10 - Math.max(-0.14, elevation) * (horizonY * 0.81);
+      return { x, y, elevation, progress, visible: elevation > -0.04 };
     }
 
     _initStaticScenery() {
@@ -349,28 +505,46 @@ window.Tidepost = window.Tidepost || {};
         return (seed - 1) / 2147483646;
       };
 
-      // Natural twilight starfield (power-law magnitudes so most stars are delicate pinpoints)
-      this.stars = Array.from({ length: 92 }, () => {
-        const mag = Math.pow(rand(), 2.2);
+      // Hero twinkling stars rendered live over the pre-baked 380+ static starfield canvas:
+      // Realistic astronomical spectral distribution (blue-white, pure white, cream, warm amber)
+      const starColors = ["#d2e6ff", "#f4f8ff", "#fff3da", "#ffdba8"];
+      this.twinkleStars = Array.from({ length: 58 }, (_, idx) => {
+        const isHero = idx < 16;
+        const mag = isHero ? 0.65 + rand() * 0.35 : 0.25 + Math.pow(rand(), 1.6) * 0.55;
+        const colorIdx = rand() < 0.26 ? 0 : rand() < 0.62 ? 1 : rand() < 0.86 ? 2 : 3;
         return {
-          nx: rand(),
-          ny: rand() * 0.41,
-          r: 0.45 + mag * 1.15,
-          brightness: 0.35 + mag * 0.65,
+          nx: 0.015 + rand() * 0.97,
+          ny: 0.018 + Math.pow(rand(), 1.15) * 0.39,
+          size: isHero ? 1.5 + mag * 1.0 : 1.0 + mag * 0.8,
+          brightness: isHero ? 0.78 + rand() * 0.22 : 0.45 + mag * 0.45,
           phase: rand() * Math.PI * 2,
-          speed: 0.3 + rand() * 0.75,
-          warm: rand() > 0.62
+          speed: 0.85 + rand() * 1.9,
+          speed2: 2.1 + rand() * 2.8,
+          color: starColors[colorIdx],
+          warm: colorIdx >= 2,
+          isHero,
+          sparkle: idx < 7,
+          mobileKeep: idx < 36
         };
       });
 
-      // Layered drifting twilight clouds
-      this.clouds = Array.from({ length: 6 }, (_, i) => ({
+      // Subtle midnight star-glint reflections shimmering on calm dark cove water
+      this.starReflections = Array.from({ length: 16 }, () => ({
+        nx: 0.26 + rand() * 0.52,
+        depth: 0.06 + Math.pow(rand(), 1.35) * 0.62,
+        phase: rand() * Math.PI * 2,
+        speed: 1.4 + rand() * 1.8,
+        warm: rand() > 0.55
+      }));
+
+      // Layered drifting coastal clouds (7 bands across upper & mid sky)
+      this.clouds = Array.from({ length: 7 }, (_, i) => ({
         nx: rand(),
-        ny: 0.08 + i * 0.05 + rand() * 0.025,
-        w: 0.24 + rand() * 0.26,
-        h: 0.02 + rand() * 0.022,
-        speed: 0.0014 + rand() * 0.0018,
-        alpha: 0.036 + rand() * 0.036
+        ny: 0.075 + i * 0.044 + rand() * 0.022,
+        w: 0.22 + rand() * 0.26,
+        h: 0.019 + rand() * 0.022,
+        speed: 0.0012 + rand() * 0.0018,
+        alpha: 0.35 + rand() * 0.45
       }));
 
       // Smooth organic left-cove & right-cove hillside contour (tapers naturally to 0 at cove water!)
@@ -605,7 +779,9 @@ window.Tidepost = window.Tidepost || {};
       this.canvas.width = Math.round(this.width * this.dpr);
       this.canvas.height = Math.round(this.height * this.dpr);
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this._backdropKey = "";
+      this._skyKey = "";
+      this._landscapeKey = "";
+      this._starfieldKey = "";
       if (this.getMaxVisibleLanterns() !== prevMax && this.lanternPool.length > 0) {
         this._reconcileVisibleCount();
       }
@@ -667,7 +843,12 @@ window.Tidepost = window.Tidepost || {};
 
     setCyclePhase(phaseIndex) {
       const idx = ((phaseIndex % this.parsedAtmos.length) + this.parsedAtmos.length) % this.parsedAtmos.length;
-      this.cycleClock = idx * this.cyclePhaseDuration;
+      this.cycleHour = this.parsedAtmos[idx].hour;
+      this._updateAtmosphereCycle(0);
+    }
+
+    setCycleHour(hour) {
+      this.cycleHour = ((hour % 24) + 24) % 24;
       this._updateAtmosphereCycle(0);
     }
 
@@ -1210,27 +1391,17 @@ window.Tidepost = window.Tidepost || {};
     }
 
     _updateAtmosphereCycle(dt) {
-      const count = this.parsedAtmos.length;
-      const totalCycle = count * this.cyclePhaseDuration;
-      this.cycleClock = (((this.cycleClock + Math.max(0, dt)) % totalCycle) + totalCycle) % totalCycle;
+      const hoursPerSec = 24 / this.dayCycleDuration;
+      const step = this.reducedMotion ? dt * 0.35 : dt;
+      this.cycleHour = (((this.cycleHour + Math.max(0, step) * hoursPerSec) % 24) + 24) % 24;
+      this.currentAtmo = this._sampleDayCycle(this.cycleHour);
 
-      const phaseFloat = this.cycleClock / this.cyclePhaseDuration;
-      const idxA = Math.floor(phaseFloat) % count;
-      const idxB = (idxA + 1) % count;
-      const within = phaseFloat - Math.floor(phaseFloat); // 0..1
-
-      // Hold the current mood cleanly for 66% of the phase, then crossfade seamlessly over the final 34%
-      const holdShare = 0.66;
-      const blendT = within <= holdShare ? 0 : smoothstep((within - holdShare) / (1 - holdShare));
-
-      this.currentAtmo = this._blendAtmos(this.parsedAtmos[idxA], this.parsedAtmos[idxB], blendT);
-
-      // Determine dominant mood for CSS attribute, tide whisper & rain audio
-      const dominantIdx = blendT > 0.52 ? idxB : idxA;
+      // Determine dominant phase for CSS attribute, tide whisper & coastal soundscape
+      const dominantIdx = this._findDominantAtmoIndex(this.cycleHour);
       if (dominantIdx !== this.activeAtmoIndex) {
         this.activeAtmoIndex = dominantIdx;
         if (this.callbacks.onAtmosphereChange) {
-          this.callbacks.onAtmosphereChange(ATMOSPHERES[dominantIdx]);
+          this.callbacks.onAtmosphereChange(this.getCurrentAtmosphere());
         }
       }
     }
@@ -1239,9 +1410,34 @@ window.Tidepost = window.Tidepost || {};
       const motionScale = this.reducedMotion ? 0.25 : 1;
       this.time += dt * motionScale;
 
-      // 1. Automatic continuous coastal cycle
+      // 1. Continuous realistic 24-hour coastal day-night cycle
       this._updateAtmosphereCycle(dt);
       const c = this.currentAtmo;
+
+      // 1b. Occasional quiet shooting star during dark starry nights
+      if (this.shootingStar) {
+        this.shootingStar.age += dt;
+        if (this.shootingStar.age >= this.shootingStar.duration) {
+          this.shootingStar = null;
+        }
+      } else if (c.starAlpha > 0.65 && !this.reducedMotion) {
+        this.nextShootingStarIn -= dt;
+        if (this.nextShootingStarIn <= 0) {
+          const fromLeft = Math.random() > 0.42;
+          const startX = fromLeft ? 0.12 + Math.random() * 0.45 : 0.45 + Math.random() * 0.42;
+          const startY = 0.04 + Math.random() * 0.16;
+          const dir = fromLeft ? 1 : -1;
+          this.shootingStar = {
+            x0: startX,
+            y0: startY,
+            dx: dir * (0.12 + Math.random() * 0.10),
+            dy: 0.055 + Math.random() * 0.055,
+            age: 0,
+            duration: 0.65 + Math.random() * 0.35
+          };
+          this.nextShootingStarIn = 14 + Math.random() * 14;
+        }
+      }
 
       // 2. Clouds drift
       for (const cl of this.clouds) {
@@ -1496,53 +1692,213 @@ window.Tidepost = window.Tidepost || {};
       }
     }
 
-    _ensureBackdrop(w, h, horizonY, a) {
-      // Quantize atmosphere colors slightly so the rich landscape backdrop only re-bakes ~1-2x/sec
-      // during slow 12s crossfades and 0x/sec during 24s mood holds!
+    _ensureStarfield(w, horizonY) {
+      const skyH = Math.max(1, Math.ceil(horizonY + 2));
+      const key = `${w}x${skyH}@${this.dpr}|${this.isMobile ? 1 : 0}`;
+      if (this._starfieldCanvas && this._milkyWayCanvas && this._starfieldKey === key) return;
+
+      this._starfieldKey = key;
+
+      // 1. Pre-rendered subtle diagonal Milky Way dust band (1x CSS resolution — ultra-lightweight!)
+      if (!this._milkyWayCanvas) {
+        this._milkyWayCanvas = document.createElement("canvas");
+      }
+      if (this._milkyWayCanvas.width !== w || this._milkyWayCanvas.height !== skyH) {
+        this._milkyWayCanvas.width = w;
+        this._milkyWayCanvas.height = skyH;
+      }
+      const mw = this._milkyWayCanvas.getContext("2d");
+      mw.clearRect(0, 0, w, skyH);
+
+      let seed = 8831;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      // Galactic plane sweeps gently from lower-left-mid toward upper-right coastal zenith
+      const mwStartX = w * 0.14;
+      const mwStartY = skyH * 0.92;
+      const mwEndX = w * 0.80;
+      const mwEndY = -skyH * 0.08;
+
+      const puffCount = this.isMobile ? 12 : 18;
+      for (let i = 0; i < puffCount; i++) {
+        const t = (i + 0.35 + (rand() - 0.5) * 0.35) / puffCount;
+        const px = lerp(mwStartX, mwEndX, t) + (rand() - 0.5) * w * 0.055;
+        const py = lerp(mwStartY, mwEndY, t) + (rand() - 0.5) * skyH * 0.08;
+        const rx = w * (0.065 + rand() * 0.065);
+        const ry = skyH * (0.14 + rand() * 0.12);
+        const ext = smoothstep(1 - clamp(py / skyH, 0, 1) * 0.92);
+        const puffAlpha = (0.026 + rand() * 0.024) * ext;
+        if (puffAlpha <= 0.003) continue;
+
+        mw.save();
+        mw.translate(px, py);
+        mw.rotate(-0.56);
+        mw.scale(1, ry / Math.max(1, rx));
+        const g = mw.createRadialGradient(0, 0, 0, 0, 0, rx);
+        const warmDust = i % 3 === 0;
+        g.addColorStop(0, warmDust
+          ? `rgba(214, 212, 232, ${puffAlpha.toFixed(3)})`
+          : `rgba(176, 206, 242, ${puffAlpha.toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(148, 178, 222, ${(puffAlpha * 0.42).toFixed(3)})`);
+        g.addColorStop(1, "rgba(120, 152, 204, 0)");
+        mw.fillStyle = g;
+        mw.beginPath();
+        mw.arc(0, 0, rx, 0, Math.PI * 2);
+        mw.fill();
+        mw.restore();
+      }
+
+      // Fine stardust micro-stars concentrated along the Milky Way core
+      const dustStars = this.isMobile ? 85 : 150;
+      for (let i = 0; i < dustStars; i++) {
+        const t = rand();
+        const spread = (rand() + rand() - 1) * 0.11;
+        const sx = lerp(mwStartX, mwEndX, t) + spread * w;
+        const sy = lerp(mwStartY, mwEndY, t) + spread * skyH * 0.9;
+        if (sx < 0 || sx > w || sy < 0 || sy > skyH * 0.94) continue;
+        const ext = smoothstep(1 - sy / (skyH * 0.96));
+        const aVal = (0.16 + Math.pow(rand(), 2) * 0.42) * ext;
+        const sz = 0.65 + rand() * 0.65;
+        mw.fillStyle = rand() > 0.35
+          ? `rgba(218, 234, 255, ${aVal.toFixed(2)})`
+          : `rgba(248, 238, 222, ${aVal.toFixed(2)})`;
+        mw.fillRect(sx, sy, sz, sz);
+      }
+
+      // 2. Crisp DPR pre-rendered static starfield (~390 stars desktop / ~245 mobile — 1 draw call!)
+      if (!this._starfieldCanvas) {
+        this._starfieldCanvas = document.createElement("canvas");
+      }
+      const sw = Math.round(w * this.dpr);
+      const sh = Math.round(skyH * this.dpr);
+      if (this._starfieldCanvas.width !== sw || this._starfieldCanvas.height !== sh) {
+        this._starfieldCanvas.width = sw;
+        this._starfieldCanvas.height = sh;
+      }
+      const sc = this._starfieldCanvas.getContext("2d");
+      sc.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      sc.clearRect(0, 0, w, skyH);
+
+      const spectralColors = [
+        [202, 226, 255], // O/B/A blue-white
+        [242, 247, 255], // F crisp white
+        [255, 241, 216], // G warm cream
+        [255, 216, 166]  // K/M soft amber
+      ];
+
+      const starCount = this.isMobile ? 245 : 390;
+      for (let i = 0; i < starCount; i++) {
+        const nx = rand();
+        const nyFrac = Math.pow(rand(), 0.92) * 0.95;
+        const sx = nx * w;
+        const sy = nyFrac * skyH;
+        // Realistic atmospheric horizon extinction (zenith crisp -> horizon gently softened)
+        const ext = smoothstep(1 - nyFrac * 0.96);
+        const mag = Math.pow(rand(), 2.8);
+        const radius = 0.38 + mag * 1.15;
+        const brightness = (0.24 + mag * 0.72) * ext;
+        if (brightness < 0.04) continue;
+
+        const cPick = rand();
+        const rgb = cPick < 0.25
+          ? spectralColors[0]
+          : cPick < 0.62
+            ? spectralColors[1]
+            : cPick < 0.87
+              ? spectralColors[2]
+              : spectralColors[3];
+
+        if (radius > 1.05) {
+          // Delicate soft halo around brighter static stars
+          const g = sc.createRadialGradient(sx, sy, 0, sx, sy, radius * 3.1);
+          g.addColorStop(0, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(brightness * 0.95).toFixed(2)})`);
+          g.addColorStop(0.38, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(brightness * 0.28).toFixed(2)})`);
+          g.addColorStop(1, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0)`);
+          sc.fillStyle = g;
+          sc.beginPath();
+          sc.arc(sx, sy, radius * 3.1, 0, Math.PI * 2);
+          sc.fill();
+        }
+
+        sc.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${brightness.toFixed(2)})`;
+        sc.beginPath();
+        sc.arc(sx, sy, radius, 0, Math.PI * 2);
+        sc.fill();
+      }
+
+      // Subtle natural coastal open star cluster (reminiscent of Pleiades in upper-left sky)
+      const clusterCx = w * 0.27;
+      const clusterCy = skyH * 0.24;
+      for (let k = 0; k < 14; k++) {
+        const ang = rand() * Math.PI * 2;
+        const dist = Math.pow(rand(), 1.3) * Math.min(w * 0.04, 38);
+        const sx = clusterCx + Math.cos(ang) * dist;
+        const sy = clusterCy + Math.sin(ang) * dist * 0.72;
+        const sr = 0.45 + Math.pow(rand(), 2) * 0.75;
+        const sa = 0.35 + rand() * 0.55;
+        sc.fillStyle = `rgba(214, 234, 255, ${sa.toFixed(2)})`;
+        sc.beginPath();
+        sc.arc(sx, sy, sr, 0, Math.PI * 2);
+        sc.fill();
+      }
+    }
+
+    _ensureSky(w, h, horizonY, a, sun) {
+      // 1x CSS resolution for smooth sky gradients (4x faster to re-bake than 2x DPR, visually identical)
+      const skyH = Math.max(1, Math.ceil(horizonY + 4));
       const q = (rgb) => `${rgb[0] >> 1},${rgb[1] >> 1},${rgb[2] >> 1}`;
-      const vg = Math.round(a.villageGlow * 20);
-      const key = `${w}x${h}@${this.dpr}|${q(a.skyTop)}|${q(a.skyHorizon)}|${q(a.skyGlow)}|${q(a.waterTop)}|${q(a.hillFar)}|${vg}`;
-      if (this._backdropCanvas && this._backdropKey === key) return;
+      const vg = Math.round(a.villageGlow * 16);
+      const sxQ = sun.visible && a.sunAlpha > 0.04 ? Math.round(sun.x / 18) : -1;
+      const syQ = sun.visible && a.sunAlpha > 0.04 ? Math.round(sun.y / 14) : -1;
+      const key = `${w}x${skyH}|${q(a.skyTop)}|${q(a.skyMid)}|${q(a.skyHorizon)}|${q(a.skyGlow)}|${vg}|${sxQ},${syQ}`;
+      if (this._skyCanvas && this._skyKey === key) return;
 
-      this._backdropKey = key;
-      if (!this._backdropCanvas) {
-        this._backdropCanvas = document.createElement("canvas");
+      this._skyKey = key;
+      if (!this._skyCanvas) {
+        this._skyCanvas = document.createElement("canvas");
       }
-      const bw = Math.round(w * this.dpr);
-      const bh = Math.round(h * this.dpr);
-      if (this._backdropCanvas.width !== bw || this._backdropCanvas.height !== bh) {
-        this._backdropCanvas.width = bw;
-        this._backdropCanvas.height = bh;
+      if (this._skyCanvas.width !== w || this._skyCanvas.height !== skyH) {
+        this._skyCanvas.width = w;
+        this._skyCanvas.height = skyH;
       }
 
-      const b = this._backdropCanvas.getContext("2d", { alpha: false });
-      b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const b = this._skyCanvas.getContext("2d", { alpha: false });
 
-      // 1. Multi-stop realistic twilight sky gradient with rich dusk horizon band
+      // 1. Realistic multi-stop sky dome gradient
       const skyGrad = b.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, rgbStr(a.skyTop));
       skyGrad.addColorStop(0.46, rgbStr(a.skyMid));
       skyGrad.addColorStop(0.80, rgbStr(a.skyHorizon));
       skyGrad.addColorStop(1, rgbStr(a.skyGlow));
       b.fillStyle = skyGrad;
-      b.fillRect(0, 0, w, horizonY + 2);
+      b.fillRect(0, 0, w, skyH);
 
-      // Luminous warm coral-amber dusk afterglow across the open central bay horizon
+      // 2. Directional solar horizon glow (tracks sun at sunrise/golden hour/sunset; gentle bay glow at dusk)
+      const glowCx = sun.visible && a.sunAlpha > 0.05 ? sun.x : w * 0.54;
+      const glowCy = sun.visible && a.sunAlpha > 0.05
+        ? clamp(sun.y + 18, horizonY * 0.55, horizonY + 8)
+        : horizonY + 4;
+      const glowStrength = sun.visible && a.sunAlpha > 0.05
+        ? lerp(0.24, 0.46, sun.warmth) * a.sunAlpha
+        : 0.32 * (1 - a.daylight * 0.5);
       const horizonAfterglow = b.createRadialGradient(
-        w * 0.54,
-        horizonY + 4,
+        glowCx,
+        glowCy,
         12,
-        w * 0.54,
-        horizonY + 4,
-        w * 0.44
+        glowCx,
+        glowCy,
+        w * 0.48
       );
-      horizonAfterglow.addColorStop(0, rgbStr(a.skyGlow, 0.34));
-      horizonAfterglow.addColorStop(0.48, rgbStr(a.skyHorizon, 0.14));
+      horizonAfterglow.addColorStop(0, rgbStr(a.skyGlow, glowStrength));
+      horizonAfterglow.addColorStop(0.48, rgbStr(a.skyHorizon, glowStrength * 0.42));
       horizonAfterglow.addColorStop(1, rgbStr(a.skyHorizon, 0));
       b.fillStyle = horizonAfterglow;
-      b.fillRect(0, horizonY - h * 0.28, w, h * 0.29);
+      b.fillRect(0, 0, w, skyH);
 
-      // Soft warm coastal atmospheric haze hugging the small-town hills
+      // 3. Soft warm coastal village sky-haze hugging the hills at dusk/night
       if (a.villageGlow > 0.08) {
         const leftHaze = b.createRadialGradient(
           w * 0.14,
@@ -1556,7 +1912,7 @@ window.Tidepost = window.Tidepost || {};
         leftHaze.addColorStop(0.5, `rgba(232, 134, 96, ${(a.villageGlow * 0.08).toFixed(3)})`);
         leftHaze.addColorStop(1, "rgba(232, 134, 96, 0)");
         b.fillStyle = leftHaze;
-        b.fillRect(0, horizonY - h * 0.25, w * 0.45, h * 0.26);
+        b.fillRect(0, 0, w, skyH);
 
         const rightHaze = b.createRadialGradient(
           w * 0.91,
@@ -1569,11 +1925,38 @@ window.Tidepost = window.Tidepost || {};
         rightHaze.addColorStop(0, `rgba(252, 176, 102, ${(a.villageGlow * 0.16).toFixed(3)})`);
         rightHaze.addColorStop(1, "rgba(252, 176, 102, 0)");
         b.fillStyle = rightHaze;
-        b.fillRect(w * 0.74, horizonY - h * 0.17, w * 0.26, h * 0.18);
+        b.fillRect(0, 0, w, skyH);
+      }
+    }
+
+    _ensureLandscape(w, h, horizonY, a) {
+      // Cached transparent-sky foreground terrain + village + ocean base:
+      // Allows sun, moon, stars, and clouds to sit naturally BEHIND the coastal hills & horizon!
+      // Quantized RGB key ensures re-bakes happen only ~1x/sec during smooth transitions.
+      const q = (rgb) => `${rgb[0] >> 1},${rgb[1] >> 1},${rgb[2] >> 1}`;
+      const dl = Math.round(a.daylight * 20);
+      const key = `${w}x${h}@${this.dpr}|${q(a.hillFar)}|${q(a.hillNear)}|${q(a.skyHorizon)}|${q(a.skyGlow)}|${q(a.waterTop)}|${q(a.waterDeep)}|${dl}`;
+      if (this._landscapeCanvas && this._landscapeKey === key) return;
+
+      this._landscapeKey = key;
+      if (!this._landscapeCanvas) {
+        this._landscapeCanvas = document.createElement("canvas");
+      }
+      const bw = Math.round(w * this.dpr);
+      const bh = Math.round(h * this.dpr);
+      if (this._landscapeCanvas.width !== bw || this._landscapeCanvas.height !== bh) {
+        this._landscapeCanvas.width = bw;
+        this._landscapeCanvas.height = bh;
       }
 
-      // 2. Far atmospheric misty coastal mountain ridge (aerial perspective)
-      const farRidgeColor = lerpRgb(a.hillFar, a.skyHorizon, 0.36);
+      const b = this._landscapeCanvas.getContext("2d");
+      b.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      b.clearRect(0, 0, w, h);
+
+      const day = a.daylight;
+
+      // 1. Far atmospheric misty coastal mountain ridge (aerial perspective)
+      const farRidgeColor = lerpRgb(a.hillFar, a.skyHorizon, lerp(0.36, 0.56, day));
       b.fillStyle = rgbStr(farRidgeColor);
       b.beginPath();
       b.moveTo(0, horizonY + 1);
@@ -1586,7 +1969,7 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // 3. Mid wooded coastal hillside with subtle organic pine/ridge contour (tapers smoothly to sea!)
+      // 2. Mid wooded coastal hillside with subtle organic pine/ridge contour (tapers smoothly to sea!)
       b.fillStyle = rgbStr(a.hillFar);
       b.beginPath();
       b.moveTo(0, horizonY + 1);
@@ -1616,19 +1999,34 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // 4. Small Coastal Town Grounded Back-to-Front on Solid Layered Hillside Terraces (ZERO floating houses!)
+      // 3. Small Coastal Town Grounded Back-to-Front on Solid Layered Hillside Terraces
+      // Sunlit coastal stucco & terracotta during daytime, mellowing seamlessly into twilight stone at night
       const townHScale = Math.min(h, w * 0.92);
-      const wallPalette = [
-        lerpRgb(a.hillFar, [64, 58, 72], 0.36), // weathered twilight stone
-        lerpRgb(a.hillFar, [84, 68, 66], 0.32), // warm dusk terracotta plaster
-        lerpRgb(a.hillFar, [58, 72, 86], 0.32), // coastal slate plaster
-        lerpRgb(a.hillFar, [92, 82, 76], 0.30)  // soft ochre stucco
+      const nightWalls = [
+        lerpRgb(a.hillFar, [64, 58, 72], 0.36),
+        lerpRgb(a.hillFar, [84, 68, 66], 0.32),
+        lerpRgb(a.hillFar, [58, 72, 86], 0.32),
+        lerpRgb(a.hillFar, [92, 82, 76], 0.30)
       ];
-      const roofPalette = [
-        lerpRgb(a.hillNear, [34, 24, 34], 0.42), // dark twilight plum-slate roof
-        lerpRgb(a.hillNear, [46, 26, 26], 0.38), // muted dusk terracotta tile
-        lerpRgb(a.hillNear, [16, 26, 38], 0.48)  // deep coastal charcoal roof
+      const dayWalls = [
+        [188, 180, 166], // coastal cream stone
+        [198, 168, 148], // warm sunlit plaster
+        [152, 172, 184], // harbor slate stucco
+        [208, 192, 164]  // warm sand ochre
       ];
+      const wallPalette = nightWalls.map((nw, idx) => lerpRgb(nw, dayWalls[idx], day * 0.72));
+
+      const nightRoofs = [
+        lerpRgb(a.hillNear, [34, 24, 34], 0.42),
+        lerpRgb(a.hillNear, [46, 26, 26], 0.38),
+        lerpRgb(a.hillNear, [16, 26, 38], 0.48)
+      ];
+      const dayRoofs = [
+        [72, 82, 96],   // coastal slate shingle
+        [134, 78, 64],  // weathered terracotta tile
+        [56, 70, 84]    // harbor cedar-slate
+      ];
+      const roofPalette = nightRoofs.map((nr, idx) => lerpRgb(nr, dayRoofs[idx], day * 0.68));
 
       const drawTerracedCottage = (hSpec) => {
         const bx = hSpec.nx * w;
@@ -1636,19 +2034,16 @@ window.Tidepost = window.Tidepost || {};
         const bh = Math.max(4.5, hSpec.nh * townHScale);
         const terraceY = horizonY - hSpec.elev * townHScale;
         const wallTop = terraceY - bh;
-        // Extend wall foundation deep down past terraceY so it ALWAYS merges seamlessly into solid ground!
         const footY = Math.min(horizonY + 2, terraceY + bh * 1.45 + 6);
         const roofH = hSpec.roof === "chapel" ? bh * 0.8 : hSpec.roof === "shed" ? bh * 0.3 : bh * 0.46;
 
-        // Subtle side-shaded cottage wall
         const wallColor = wallPalette[hSpec.tone % wallPalette.length];
         b.fillStyle = rgbStr(wallColor);
         b.fillRect(bx, wallTop, bw, footY - wallTop);
         // Subtle darker right side shadow for 3D depth
-        b.fillStyle = "rgba(6, 12, 20, 0.24)";
+        b.fillStyle = `rgba(6, 12, 20, ${(0.24 - day * 0.04).toFixed(2)})`;
         b.fillRect(bx + bw * 0.68, wallTop, bw * 0.32, footY - wallTop);
 
-        // Distinct sloped/gabled roof overhanging slightly
         const roofColor = roofPalette[(hSpec.tone + (hSpec.chimney ? 1 : 0)) % roofPalette.length];
         b.fillStyle = rgbStr(roofColor);
         b.beginPath();
@@ -1706,7 +2101,6 @@ window.Tidepost = window.Tidepost || {};
         lerpRgb(a.hillFar, a.hillNear, 0.45)
       );
 
-      // Continuous solid mid-hillside embankment covering upper foundations & supporting Tier 1!
       const midSlopeColor = lerpRgb(a.hillFar, a.hillNear, 0.48);
       b.fillStyle = rgbStr(midSlopeColor);
       b.beginPath();
@@ -1720,7 +2114,6 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // Right hamlet mid embankment
       b.beginPath();
       b.moveTo(w * 0.81, horizonY + 1);
       b.bezierCurveTo(
@@ -1742,7 +2135,6 @@ window.Tidepost = window.Tidepost || {};
         lerpRgb(a.hillFar, a.hillNear, 0.72)
       );
 
-      // Continuous solid lower village slope + stone retaining terrace anchoring Tier 1 down to the harbor!
       const lowSlopeColor = lerpRgb(a.hillFar, a.hillNear, 0.78);
       b.fillStyle = rgbStr(lowSlopeColor);
       b.beginPath();
@@ -1777,29 +2169,26 @@ window.Tidepost = window.Tidepost || {};
         a.hillNear
       );
 
-      // 5. Stone Harbor Seawall, Small Wooden Jetty & Near Headland Lip
+      // 4. Stone Harbor Seawall, Small Wooden Jetty & Near Headland Lip
       b.fillStyle = rgbStr(a.hillNear);
-      // Left stone seawall hugging waterfront cottages
       b.fillRect(0, horizonY - 2.6, w * 0.305, 4);
-      // Small wooden breakwater/jetty jutting gently into the left cove
       b.fillRect(w * 0.302, horizonY - 1.5, w * 0.036, 2.4);
       for (let p = 0; p < 5; p++) {
         b.fillRect(w * (0.305 + p * 0.008), horizonY - 3.2, 1.4, 4.5);
       }
 
-      // Right headland shoreline lip under lighthouse
       b.beginPath();
       b.moveTo(w * 0.71, horizonY + 2);
       b.bezierCurveTo(w * 0.775, horizonY - h * 0.034, w * 0.85, horizonY - h * 0.022, w * 0.92, horizonY + 2);
       b.closePath();
       b.fill();
 
-      // 6. Realistic Tapered Stone Headland Lighthouse (tower, gallery rail, lantern room & cap)
+      // 5. Realistic Tapered Stone Headland Lighthouse (whitewashed stone catches daylight naturally!)
       const lhX = w * 0.775;
       const lhBaseY = horizonY - h * 0.023;
       const lhH = Math.max(19, h * 0.036);
       const lhTopY = lhBaseY - lhH;
-      const lhBody = lerpRgb(a.hillNear, [28, 38, 48], 0.25);
+      const lhBody = lerpRgb(lerpRgb(a.hillNear, [28, 38, 48], 0.25), [224, 222, 212], day * 0.72);
 
       b.fillStyle = rgbStr(lhBody);
       b.beginPath();
@@ -1810,7 +2199,6 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // Lighthouse gallery deck & dark conical cupola roof
       b.fillStyle = rgbStr(a.hillNear);
       b.fillRect(lhX - 3.6, lhTopY + 2.2, 7.2, 1.5);
       b.beginPath();
@@ -1820,7 +2208,7 @@ window.Tidepost = window.Tidepost || {};
       b.closePath();
       b.fill();
 
-      // 7. Realistic Deep Coastal Ocean Base + Horizon Skylight Sheen + Shoreline Ambient Shadow
+      // 6. Realistic Deep Coastal Ocean Base + Horizon Skylight Sheen + Shoreline Ambient Shadow
       const waterGrad = b.createLinearGradient(0, horizonY, 0, h);
       waterGrad.addColorStop(0, rgbStr(a.waterTop));
       waterGrad.addColorStop(0.38, rgbStr(a.waterMid));
@@ -1829,13 +2217,12 @@ window.Tidepost = window.Tidepost || {};
       b.fillRect(0, horizonY, w, h - horizonY);
 
       const sheenGrad = b.createLinearGradient(0, horizonY, 0, horizonY + (h - horizonY) * 0.42);
-      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, 0.34));
+      sheenGrad.addColorStop(0, rgbStr(a.skyGlow, lerp(0.34, 0.24, day)));
       sheenGrad.addColorStop(0.45, rgbStr(a.skyHorizon, 0.14));
       sheenGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
       b.fillStyle = sheenGrad;
       b.fillRect(0, horizonY, w, (h - horizonY) * 0.42);
 
-      // Soft seamless shoreline ambient occlusion shadow (elliptical vertical fade — zero clip seam!)
       const drawFeatheredShadow = (cx, rx, ry, alpha) => {
         b.save();
         b.beginPath();
@@ -1853,8 +2240,284 @@ window.Tidepost = window.Tidepost || {};
         b.fill();
         b.restore();
       };
-      drawFeatheredShadow(w * 0.16, w * 0.30, 26, 0.34);
-      drawFeatheredShadow(w * 0.88, w * 0.22, 22, 0.30);
+      const aoScale = lerp(1.0, 0.55, day);
+      drawFeatheredShadow(w * 0.16, w * 0.30, 26, 0.34 * aoScale);
+      drawFeatheredShadow(w * 0.88, w * 0.22, 22, 0.30 * aoScale);
+    }
+
+    _drawStarfield(ctx, w, h, horizonY, a) {
+      if (a.starAlpha <= 0.015) return;
+
+      this._ensureStarfield(w, horizonY);
+      const skyH = Math.ceil(horizonY + 2);
+
+      ctx.save();
+      // 1. Subtle Milky Way dust band (appears only during dark starlight & midnight hours — 1 draw call!)
+      if (a.milkyWayAlpha > 0.01) {
+        ctx.globalAlpha = a.milkyWayAlpha;
+        ctx.drawImage(this._milkyWayCanvas, 0, 0, w, skyH);
+      }
+
+      // 2. Dense pre-baked crisp static starfield (~390 stars desktop / ~245 mobile — 1 draw call!)
+      ctx.globalAlpha = a.starAlpha;
+      ctx.drawImage(this._starfieldCanvas, 0, 0, w, skyH);
+
+      // 3. Live twinkling hero & mid stars (zero ctx.arc / zero string allocations!)
+      const minAlpha = this.isMobile ? 0.06 : 0.03;
+      const t = this.time;
+      for (let i = 0; i < this.twinkleStars.length; i++) {
+        const s = this.twinkleStars[i];
+        if (this.isMobile && !s.mobileKeep) continue;
+        // Multi-frequency atmospheric scintillation
+        const tw =
+          0.58 +
+          0.26 * Math.sin(t * s.speed + s.phase) +
+          0.16 * Math.sin(t * s.speed2 + s.phase * 1.7);
+        const ext = 1 - s.ny / 0.45;
+        const alpha = a.starAlpha * s.brightness * tw * ext;
+        if (alpha <= minAlpha) continue;
+
+        const sx = s.nx * w;
+        const sy = s.ny * h;
+
+        if (s.isHero) {
+          const haloR = (4.2 + s.size * 2.2) * (0.85 + 0.22 * tw);
+          ctx.globalAlpha = alpha * 0.72;
+          ctx.drawImage(
+            s.warm ? this.starWarmSprite : this.starCoolSprite,
+            sx - haloR,
+            sy - haloR,
+            haloR * 2,
+            haloR * 2
+          );
+          // Subtle astronomical diffraction glint on the brightest 1st-magnitude stars in deep dark sky
+          if (s.sparkle && a.starAlpha > 0.65 && !this.isMobile) {
+            const spike = (3.4 + s.size * 1.8) * tw;
+            ctx.globalAlpha = alpha * 0.34;
+            ctx.fillStyle = s.color;
+            ctx.fillRect(sx - spike, sy - 0.35, spike * 2, 0.7);
+            ctx.fillRect(sx - 0.35, sy - spike, 0.7, spike * 2);
+          }
+        }
+
+        ctx.globalAlpha = Math.min(1, alpha * 1.08);
+        ctx.fillStyle = s.color;
+        const sz = s.size;
+        ctx.fillRect(sx - sz * 0.5, sy - sz * 0.5, sz, sz);
+      }
+
+      // 4. Occasional delicate shooting star across dark starry sky
+      if (this.shootingStar && a.starAlpha > 0.4) {
+        const st = this.shootingStar;
+        const p = clamp(st.age / st.duration, 0, 1);
+        const fade = Math.sin(p * Math.PI);
+        const headX = (st.x0 + st.dx * p) * w;
+        const headY = (st.y0 + st.dy * p) * h;
+        const tailP = Math.max(0, p - 0.26);
+        const tailX = (st.x0 + st.dx * tailP) * w;
+        const tailY = (st.y0 + st.dy * tailP) * h;
+
+        ctx.globalAlpha = fade * a.starAlpha * 0.78;
+        ctx.strokeStyle = "#e8f2ff";
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(headX, headY);
+        ctx.stroke();
+
+        ctx.globalAlpha = fade * a.starAlpha * 0.95;
+        ctx.drawImage(this.starCoolSprite, headX - 6, headY - 6, 12, 12);
+      }
+
+      ctx.restore();
+    }
+
+    _drawSun(ctx, sun, a) {
+      if (!sun.visible || a.sunAlpha <= 0.015) return;
+      // Soft atmospheric extinction right at the horizon edge
+      const horizonFade = smoothstep((sun.elevation + 0.04) / 0.14);
+      const vis = a.sunAlpha * horizonFade;
+      if (vis <= 0.015) return;
+
+      const scale = this.isMobile ? 0.84 : 1;
+      const bloomR = lerp(148, 198, sun.warmth) * scale;
+      const coreR = lerp(28, 35, sun.warmth) * scale;
+
+      ctx.save();
+      // Wide Mie atmospheric scattering bloom (warm amber-coral at sunrise/sunset, crisp gold-white at midday)
+      if (sun.warmth > 0.04) {
+        ctx.globalAlpha = vis * sun.warmth * 0.78;
+        ctx.drawImage(this.sunWarmBloomSprite, sun.x - bloomR, sun.y - bloomR, bloomR * 2, bloomR * 2);
+      }
+      const dayBloom = 1 - sun.warmth * 0.65;
+      if (dayBloom > 0.04) {
+        ctx.globalAlpha = vis * dayBloom * 0.62;
+        ctx.drawImage(this.sunDayBloomSprite, sun.x - bloomR * 0.95, sun.y - bloomR * 0.95, bloomR * 1.9, bloomR * 1.9);
+      }
+
+      // Luminous solar disc & soft corona
+      ctx.globalAlpha = Math.min(1, vis * 0.98);
+      ctx.drawImage(this.sunCoreSprite, sun.x - coreR, sun.y - coreR, coreR * 2, coreR * 2);
+      ctx.restore();
+    }
+
+    _drawMoon(ctx, moon, a) {
+      if (!moon.visible || a.moonAlpha <= 0.025) return;
+      const horizonFade = smoothstep((moon.elevation + 0.04) / 0.15);
+      const vis = a.moonAlpha * horizonFade;
+      if (vis <= 0.02) return;
+
+      ctx.save();
+      ctx.globalAlpha = vis * 0.28;
+      ctx.drawImage(this.moonHaloSprite, moon.x - 110, moon.y - 110, 220, 220);
+
+      const moonKey = `${a.moonColor[0]},${a.moonColor[1]},${a.moonColor[2]}`;
+      if (!this._moonCanvas || this._lastMoonKey !== moonKey) {
+        this._lastMoonKey = moonKey;
+        if (!this._moonCanvas) {
+          this._moonCanvas = document.createElement("canvas");
+          this._moonCanvas.width = 64;
+          this._moonCanvas.height = 64;
+        }
+        const mCtx = this._moonCanvas.getContext("2d");
+        mCtx.clearRect(0, 0, 64, 64);
+        // Luminous sunlit crescent
+        mCtx.globalCompositeOperation = "source-over";
+        mCtx.fillStyle = rgbStr(a.moonColor);
+        mCtx.beginPath();
+        mCtx.arc(32, 32, 12.5, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.globalCompositeOperation = "destination-out";
+        mCtx.beginPath();
+        mCtx.arc(37.6, 28.6, 11.1, 0, Math.PI * 2);
+        mCtx.fill();
+        // Faint realistic earthshine on the shadowed lunar disc
+        mCtx.globalCompositeOperation = "destination-over";
+        mCtx.fillStyle = rgbStr(a.moonColor, 0.09);
+        mCtx.beginPath();
+        mCtx.arc(32, 32, 12.2, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.globalCompositeOperation = "source-over";
+      }
+
+      ctx.globalAlpha = vis * 0.94;
+      ctx.drawImage(this._moonCanvas, moon.x - 32, moon.y - 32);
+      ctx.restore();
+    }
+
+    _drawClouds(ctx, w, h, a, sun) {
+      // Choose time-of-day cloud tint weights cleanly (zero gradients per frame!)
+      const warmWeight = sun.visible
+        ? sun.warmth * clamp(a.sunAlpha * 1.15, 0, 1)
+        : clamp(1 - Math.abs(this.cycleHour - 19.3) / 1.4, 0, 0.45);
+      const dayWeight = clamp(a.daylight - warmWeight * 0.65, 0, 1);
+      const nightWeight = clamp(1 - dayWeight - warmWeight, 0, 1);
+
+      ctx.save();
+      for (const cl of this.clouds) {
+        const cx = cl.nx * w;
+        const cy = cl.ny * h;
+        const cw = cl.w * w;
+        const ch = cl.h * h;
+        const baseAlpha = cl.alpha * a.cloudAlpha * 0.34;
+        if (baseAlpha <= 0.008) continue;
+
+        if (dayWeight > 0.04) {
+          ctx.globalAlpha = baseAlpha * dayWeight * 1.05;
+          ctx.drawImage(this.cloudDaySprite, cx - cw * 0.5, cy - ch, cw, ch * 2);
+        }
+        if (warmWeight > 0.04) {
+          ctx.globalAlpha = baseAlpha * warmWeight * 1.15;
+          ctx.drawImage(this.cloudWarmSprite, cx - cw * 0.5, cy - ch, cw, ch * 2);
+        }
+        if (nightWeight > 0.04) {
+          ctx.globalAlpha = baseAlpha * nightWeight * 0.85;
+          ctx.drawImage(this.cloudNightSprite, cx - cw * 0.5, cy - ch, cw, ch * 2);
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawCelestialWaterGlints(ctx, w, h, horizonY, a, sun, moon) {
+      const glintCount = this.isMobile ? 16 : 24;
+
+      // 1. Realistic sunlight specular shimmer path on the ocean tracking sun.x
+      if (sun.visible && a.sunAlpha > 0.05) {
+        const horizonFade = smoothstep((sun.elevation + 0.02) / 0.14);
+        const sunGlintStrength = a.sunAlpha * horizonFade * lerp(0.18, 0.28, sun.warmth);
+        if (sunGlintStrength > 0.01) {
+          ctx.save();
+          ctx.lineCap = "round";
+          const sunGlintRgb = lerpRgb(a.sunColor, [255, 250, 232], 0.35);
+          for (let i = 0; i < glintCount; i++) {
+            const f = i / glintCount;
+            const ry = horizonY + 8 + Math.pow(f, 1.52) * (h - horizonY - 42);
+            const sway =
+              Math.sin(this.time * 0.95 + i * 1.25) * (5 + f * 18) +
+              Math.cos(i * 2.9) * (3 + f * 10);
+            const segW = (12 + f * 52) * (0.38 + 0.62 * Math.abs(Math.sin(this.time * 1.15 + i * 1.5)));
+            const glintAlpha =
+              sunGlintStrength *
+              (1 - f * 0.76) *
+              (0.55 + 0.45 * Math.sin(this.time * 1.6 + i * 2.3));
+            if (glintAlpha <= 0.008) continue;
+
+            ctx.strokeStyle = rgbStr(sunGlintRgb, glintAlpha);
+            ctx.lineWidth = 1.2 + f * 1.3;
+            ctx.beginPath();
+            ctx.moveTo(sun.x + sway - segW * 0.5, ry);
+            ctx.lineTo(sun.x + sway + segW * 0.5, ry);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // 2. Broken organic specular moonlight glints on dark water tracking moon.x
+      if (moon.visible && a.moonAlpha > 0.08) {
+        const horizonFade = smoothstep((moon.elevation + 0.02) / 0.15);
+        const moonStrength = a.moonAlpha * horizonFade;
+        if (moonStrength > 0.04) {
+          ctx.save();
+          ctx.lineCap = "round";
+          for (let i = 0; i < glintCount; i++) {
+            const f = i / glintCount;
+            const ry = horizonY + 10 + Math.pow(f, 1.55) * (h - horizonY - 48);
+            const sway = Math.sin(this.time * 0.72 + i * 1.15) * (4 + f * 14) + Math.cos(i * 2.7) * (2.5 + f * 8);
+            const segW = (8 + f * 38) * (0.4 + 0.6 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
+            const glintAlpha = moonStrength * (0.095 - f * 0.072) * (0.55 + 0.45 * Math.sin(this.time * 1.3 + i * 2.1));
+            if (glintAlpha <= 0.008) continue;
+
+            ctx.strokeStyle = rgbStr(a.moonColor, glintAlpha);
+            ctx.lineWidth = 1.1 + f * 1.0;
+            ctx.beginPath();
+            ctx.moveTo(moon.x + sway - segW * 0.5, ry);
+            ctx.lineTo(moon.x + sway + segW * 0.5, ry);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // 3. Faint shimmering starlight pinpoints on calm midnight water
+      if (a.starAlpha > 0.58) {
+        const starReflVis = smoothstep((a.starAlpha - 0.58) / 0.35);
+        const count = this.isMobile ? 10 : this.starReflections.length;
+        ctx.save();
+        for (let i = 0; i < count; i++) {
+          const sr = this.starReflections[i];
+          const flick = Math.pow(0.5 + 0.5 * Math.sin(this.time * sr.speed + sr.phase), 2);
+          const alpha = starReflVis * flick * 0.24 * (1 - sr.depth * 0.55);
+          if (alpha <= 0.03) continue;
+          const rx = sr.nx * w + Math.sin(this.time * 1.1 + sr.phase) * 2.5;
+          const ry = horizonY + 12 + sr.depth * (h - horizonY - 36);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = sr.warm ? "#fff0d2" : "#d4e8ff";
+          ctx.fillRect(rx - 1.2, ry - 0.5, 2.4, 1);
+        }
+        ctx.restore();
+      }
     }
 
     render() {
@@ -1863,115 +2526,39 @@ window.Tidepost = window.Tidepost || {};
       const h = this.height;
       const horizonY = this.getHorizonY();
       const a = this.currentAtmo;
+      const sun = this._getSunArc(w, horizonY);
+      const moon = this._getMoonArc(w, horizonY);
 
-      // 1. Blit Cached Realistic Sky + Layered Hills + Small Coastal Town + Ocean Base (1 draw call!)
-      this._ensureBackdrop(w, h, horizonY, a);
-      ctx.drawImage(this._backdropCanvas, 0, 0, w, h);
+      // 1. Blit Cached Realistic Sky Dome (1x res, 1 draw call!)
+      this._ensureSky(w, h, horizonY, a, sun);
+      ctx.drawImage(this._skyCanvas, 0, 0, w, Math.ceil(horizonY + 4));
 
-      // 2. Natural Twinkling Stars (delicate crisp points, never blocky)
-      if (a.starAlpha > 0.02) {
-        const minStarAlpha = this.isMobile ? 0.05 : 0.02;
-        for (const s of this.stars) {
-          const tw = 0.62 + 0.38 * Math.sin(this.time * s.speed + s.phase);
-          const alpha = a.starAlpha * s.brightness * tw * (1 - s.ny / 0.46);
-          if (alpha <= minStarAlpha) continue;
-          const sx = s.nx * w;
-          const sy = s.ny * h;
-          ctx.fillStyle = s.warm
-            ? `rgba(255, 240, 214, ${alpha.toFixed(2)})`
-            : `rgba(218, 234, 248, ${alpha.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      // 2. Rich Starfield + Subtle Milky Way + Live Twinkling Hero Stars + Rare Shooting Star
+      this._drawStarfield(ctx, w, h, horizonY, a);
 
-      // 3. Realistic Crescent Moon with Faint Earthshine Disc (cached canvas + halo sprite)
-      const moonX = w < 640 ? w * 0.84 : w * 0.165;
-      const moonY = horizonY * (w < 640 ? 0.65 : 0.34);
-      if (a.moonAlpha > 0.03) {
-        ctx.save();
-        ctx.globalAlpha = a.moonAlpha * 0.28;
-        ctx.drawImage(this.moonHaloSprite, moonX - 110, moonY - 110, 220, 220);
+      // 3. Realistic Sun & Crescent Moon moving along genuine arcs BEHIND the coastal hills
+      this._drawSun(ctx, sun, a);
+      this._drawMoon(ctx, moon, a);
 
-        const moonKey = `${a.moonColor[0]},${a.moonColor[1]},${a.moonColor[2]}`;
-        if (!this._moonCanvas || this._lastMoonKey !== moonKey) {
-          this._lastMoonKey = moonKey;
-          if (!this._moonCanvas) {
-            this._moonCanvas = document.createElement("canvas");
-            this._moonCanvas.width = 64;
-            this._moonCanvas.height = 64;
-          }
-          const mCtx = this._moonCanvas.getContext("2d");
-          mCtx.clearRect(0, 0, 64, 64);
-          // Luminous sunlit crescent
-          mCtx.globalCompositeOperation = "source-over";
-          mCtx.fillStyle = rgbStr(a.moonColor);
-          mCtx.beginPath();
-          mCtx.arc(32, 32, 12.5, 0, Math.PI * 2);
-          mCtx.fill();
-          mCtx.globalCompositeOperation = "destination-out";
-          mCtx.beginPath();
-          mCtx.arc(37.6, 28.6, 11.1, 0, Math.PI * 2);
-          mCtx.fill();
-          // Faint realistic earthshine on the shadowed lunar disc
-          mCtx.globalCompositeOperation = "destination-over";
-          mCtx.fillStyle = rgbStr(a.moonColor, 0.08);
-          mCtx.beginPath();
-          mCtx.arc(32, 32, 12.2, 0, Math.PI * 2);
-          mCtx.fill();
-          mCtx.globalCompositeOperation = "source-over";
-        }
+      // 4. Soft Drifting Clouds catching sunrise/day/sunset/night light (cached sprites — 0 gradients)
+      this._drawClouds(ctx, w, h, a, sun);
 
-        ctx.globalAlpha = a.moonAlpha * 0.94;
-        ctx.drawImage(this._moonCanvas, moonX - 32, moonY - 32);
-        ctx.restore();
-      }
+      // 5. Blit Cached Layered Hills + Small Coastal Town + Ocean Base (1 draw call!)
+      this._ensureLandscape(w, h, horizonY, a);
+      ctx.drawImage(this._landscapeCanvas, 0, 0, w, h);
 
-      // 4. Soft Drifting Twilight Clouds (cached sprite — zero gradient churn)
-      ctx.save();
-      for (const cl of this.clouds) {
-        const cx = cl.nx * w;
-        const cy = cl.ny * h;
-        const cw = cl.w * w;
-        const ch = cl.h * h;
-        ctx.globalAlpha = cl.alpha * 1.15;
-        ctx.drawImage(this.cloudSprite, cx - cw * 0.5, cy - ch, cw, ch * 2);
-      }
-      ctx.restore();
-
-      // 5. Animated Small-Town Cottage Lights, Dock Lamps & Sweeping Lighthouse Beam
+      // 6. Animated Small-Town Cottage Lights, Dock Lamps & Sweeping Lighthouse Beam
       this._drawTownLightsAndLighthouse(ctx, w, h, horizonY, a);
 
-      // 6. Broken Organic Specular Moonlight Glints on Dark Water
-      if (a.moonAlpha > 0.08) {
-        const glintCount = this.isMobile ? 16 : 24;
-        ctx.save();
-        ctx.lineCap = "round";
-        for (let i = 0; i < glintCount; i++) {
-          const f = i / glintCount;
-          const ry = horizonY + 10 + Math.pow(f, 1.55) * (h - horizonY - 48);
-          const sway = Math.sin(this.time * 0.72 + i * 1.15) * (4 + f * 14) + Math.cos(i * 2.7) * (2.5 + f * 8);
-          const segW = (8 + f * 38) * (0.4 + 0.6 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
-          const glintAlpha = a.moonAlpha * (0.095 - f * 0.072) * (0.55 + 0.45 * Math.sin(this.time * 1.3 + i * 2.1));
-          if (glintAlpha <= 0.008) continue;
-
-          ctx.strokeStyle = rgbStr(a.moonColor, glintAlpha);
-          ctx.lineWidth = 1.1 + f * 1.0;
-          ctx.beginPath();
-          ctx.moveTo(moonX + sway - segW * 0.5, ry);
-          ctx.lineTo(moonX + sway + segW * 0.5, ry);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
+      // 7. Dynamic Solar, Lunar & Starlight Specular Reflections on Water
+      this._drawCelestialWaterGlints(ctx, w, h, horizonY, a, sun, moon);
 
       // Shimmering Broken Small-Town Water Reflections beneath Waterfront & Cottages
       this._drawTownWaterReflections(ctx, w, h, horizonY, a);
 
-      // Subtle Moving Ocean Wave Facets catching twilight sky (single batched path!)
+      // Subtle Moving Ocean Wave Facets catching sky light (single batched path!)
       ctx.save();
-      ctx.strokeStyle = rgbStr(a.skyGlow, 0.068);
+      ctx.strokeStyle = rgbStr(a.skyGlow, lerp(0.068, 0.14, a.daylight));
       ctx.lineWidth = 1;
       ctx.beginPath();
       const facetCount = this.isMobile ? 14 : this.waterFacets.length;
@@ -1986,10 +2573,10 @@ window.Tidepost = window.Tidepost || {};
       ctx.stroke();
       ctx.restore();
 
-      // 6b. Small Background Boats (one moored/parked near jetty + one gliding continuously across the bay)
+      // 7b. Small Background Boats (one moored/parked near jetty + one gliding continuously across the bay)
       this._drawBackgroundBoats(ctx, w, h, horizonY, a);
 
-      // 7. Physical Ripples
+      // 8. Physical Ripples
       for (const rp of this.ripples) {
         const pct = rp.radius / rp.maxRadius;
         const fade = (1 - pct) * (1 - pct) * rp.alpha;
@@ -2003,7 +2590,7 @@ window.Tidepost = window.Tidepost || {};
         ctx.stroke();
       }
 
-      // 8. Witness Light Waves (cached warm glow sprite)
+      // 9. Witness Light Waves (cached warm glow sprite)
       if (this.witnessWaves.length > 0) {
         ctx.save();
         for (const wave of this.witnessWaves) {
@@ -2023,26 +2610,24 @@ window.Tidepost = window.Tidepost || {};
         ctx.restore();
       }
 
-      // 9. Low Coastal Mist Band along Horizon
+      // 10. Low Coastal Mist Band along Horizon (cached sprite — zero per-frame gradient!)
       if (a.mistAlpha > 0.02) {
-        const mistGrad = ctx.createLinearGradient(0, horizonY - 48, 0, horizonY + 64);
-        mistGrad.addColorStop(0, rgbStr(a.skyGlow, 0));
-        mistGrad.addColorStop(0.5, rgbStr(lerpRgb(a.skyHorizon, a.moonColor, 0.35), a.mistAlpha * 0.55));
-        mistGrad.addColorStop(1, rgbStr(a.skyGlow, 0));
-        ctx.fillStyle = mistGrad;
-        ctx.fillRect(0, horizonY - 48, w, 112);
+        ctx.save();
+        ctx.globalAlpha = a.mistAlpha;
+        ctx.drawImage(this.mistBandSprite, 0, horizonY - 48, w, 112);
+        ctx.restore();
       }
 
-      // 9b. Infinite stream of tiny distant lanterns fading away toward the horizon
+      // 10b. Infinite stream of tiny distant lanterns fading away toward the horizon
       this._drawDistantLanterns(ctx, w, h, horizonY, a);
 
-      // 10. Depth-Sorted Foreground Interactive Lanterns
+      // 11. Depth-Sorted Foreground Interactive Lanterns
       const sortedLanterns = [...this.lanterns].sort((aNode, bNode) => aNode.ny - bNode.ny);
       for (const lantern of sortedLanterns) {
         this._drawLantern(ctx, lantern, horizonY);
       }
 
-      // 11. Rising Release Embers
+      // 12. Rising Release Embers
       for (const em of this.embers) {
         ctx.fillStyle = `rgba(${em.color}, ${(em.life * 0.9).toFixed(2)})`;
         ctx.beginPath();
@@ -2050,7 +2635,7 @@ window.Tidepost = window.Tidepost || {};
         ctx.fill();
       }
 
-      // 12. Soft Rain Streaks (single batched draw call!)
+      // 13. Soft Rain Streaks (single batched draw call!)
       const activeRain = Math.round(this.isMobile ? a.rainCount * 0.6 : a.rainCount);
       if (activeRain > 1) {
         ctx.save();
@@ -2069,10 +2654,10 @@ window.Tidepost = window.Tidepost || {};
         ctx.restore();
       }
 
-      // 13. Subtle Pier Pilings & Reeds Framing Foreground Corners
+      // 14. Subtle Pier Pilings & Reeds Framing Foreground Corners
       this._drawPierFraming(ctx, w, h, a);
 
-      // 14. Coastal Fireflies (cached warm sprite — zero gradients)
+      // 15. Coastal Fireflies (cached warm sprite — zero gradients)
       const activeFlies = Math.round(this.isMobile ? a.fireflyCount * 0.7 : a.fireflyCount);
       if (activeFlies > 0) {
         ctx.save();
@@ -2090,7 +2675,7 @@ window.Tidepost = window.Tidepost || {};
       const mobileScale = this.isMobile ? 0.76 : 1;
       const hullColor = rgbStr(lerpRgb(a.hillNear, [5, 10, 15], 0.52));
       const cabinColor = rgbStr(lerpRgb(a.hillNear, [10, 16, 23], 0.35));
-      const lampVis = 0.52 + a.villageGlow * 0.48;
+      const lampVis = clamp(a.villageGlow * 0.95 + (1 - a.daylight) * 0.14, 0, 1);
 
       const drawSmallBoat = (boat, isMoving) => {
         const bx = boat.nx * w;
@@ -2107,7 +2692,7 @@ window.Tidepost = window.Tidepost || {};
           const wakeLen = len * 2.9;
           const sternX = bx - dir * (len * 0.48);
           ctx.lineCap = "round";
-          ctx.strokeStyle = rgbStr(a.moonColor, 0.14);
+          ctx.strokeStyle = rgbStr(a.daylight > 0.4 ? a.skyGlow : a.moonColor, lerp(0.14, 0.24, a.daylight));
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(sternX, by + 1.8);
@@ -2117,7 +2702,7 @@ window.Tidepost = window.Tidepost || {};
           ctx.stroke();
 
           // Tiny delicate foam dashes dissolving behind the stern
-          ctx.strokeStyle = rgbStr(a.skyGlow, 0.12);
+          ctx.strokeStyle = rgbStr(a.skyGlow, lerp(0.12, 0.22, a.daylight));
           ctx.beginPath();
           for (let k = 1; k <= 3; k++) {
             const fx = sternX - dir * (k * len * 0.72 + ((this.time * 8) % (len * 0.65)));
@@ -2137,19 +2722,21 @@ window.Tidepost = window.Tidepost || {};
         }
 
         // Faint shimmering vertical reflection of the boat's warm cabin lamp on dark water
-        const reflX = bx + dir * (isMoving ? len * 0.06 : -len * 0.08);
-        ctx.lineCap = "round";
-        for (let r = 0; r < 4; r++) {
-          const rf = r / 4;
-          const ry = by + 3.2 + r * 3.4 * mobileScale;
-          const sway = Math.sin(this.time * 2.1 + r * 1.1 + boat.phase) * (0.9 + rf * 1.8);
-          const segW = (2.8 + rf * 2.4) * mobileScale;
-          ctx.strokeStyle = `rgba(250, 206, 132, ${(lampVis * (1 - rf) * 0.28).toFixed(2)})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(reflX + sway - segW * 0.5, ry);
-          ctx.lineTo(reflX + sway + segW * 0.5, ry);
-          ctx.stroke();
+        if (lampVis > 0.04) {
+          const reflX = bx + dir * (isMoving ? len * 0.06 : -len * 0.08);
+          ctx.lineCap = "round";
+          for (let r = 0; r < 4; r++) {
+            const rf = r / 4;
+            const ry = by + 3.2 + r * 3.4 * mobileScale;
+            const sway = Math.sin(this.time * 2.1 + r * 1.1 + boat.phase) * (0.9 + rf * 1.8);
+            const segW = (2.8 + rf * 2.4) * mobileScale;
+            ctx.strokeStyle = `rgba(250, 206, 132, ${(lampVis * (1 - rf) * 0.28).toFixed(2)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(reflX + sway - segW * 0.5, ry);
+            ctx.lineTo(reflX + sway + segW * 0.5, ry);
+            ctx.stroke();
+          }
         }
 
         // 2. Miniature wooden hull, small cabin & warm light (zero gradients — uses cached warmLampSprite!)
@@ -2182,26 +2769,28 @@ window.Tidepost = window.Tidepost || {};
         ctx.fillStyle = hullColor;
         ctx.fillRect(mastX - 0.45, -1.5 * mobileScale - mastH, 0.9, mastH);
 
-        // Warm glowing miniature cabin window + tiny soft lamp halo
-        const winX = cabX + cabW * 0.56;
-        const winY = -1.4 * mobileScale - cabH * 0.55;
-        ctx.globalAlpha = lampVis * 0.58;
-        ctx.drawImage(this.warmLampSprite, winX - 6.5, winY - 6.5, 13, 13);
-        ctx.globalAlpha = lampVis * 0.95;
-        ctx.fillStyle = "#ffe5a8";
-        ctx.fillRect(winX - 1.1, winY - 0.9, 2.2, 1.7);
+        if (lampVis > 0.04) {
+          // Warm glowing miniature cabin window + tiny soft lamp halo
+          const winX = cabX + cabW * 0.56;
+          const winY = -1.4 * mobileScale - cabH * 0.55;
+          ctx.globalAlpha = lampVis * 0.58;
+          ctx.drawImage(this.warmLampSprite, winX - 6.5, winY - 6.5, 13, 13);
+          ctx.globalAlpha = lampVis * 0.95;
+          ctx.fillStyle = "#ffe5a8";
+          ctx.fillRect(winX - 1.1, winY - 0.9, 2.2, 1.7);
 
-        // Tiny masthead / maritime bow navigation pinpoint (subtle emerald starboard / ruby port!)
-        const tipX = isMoving ? len * 0.48 : mastX;
-        const tipY = isMoving ? -2.9 * mobileScale : -1.5 * mobileScale - mastH;
-        const navSprite = isMoving
-          ? (dir > 0 ? this.starboardLampSprite : this.portLampSprite)
-          : this.warmLampSprite;
-        ctx.globalAlpha = lampVis * 0.62;
-        ctx.drawImage(navSprite, tipX - 5, tipY - 5, 10, 10);
-        ctx.globalAlpha = lampVis * 0.95;
-        ctx.fillStyle = isMoving ? (dir > 0 ? "#b8ffe0" : "#ffc2b8") : "#fff4d6";
-        ctx.fillRect(tipX - 0.8, tipY - 0.8, 1.6, 1.6);
+          // Tiny masthead / maritime bow navigation pinpoint (subtle emerald starboard / ruby port!)
+          const tipX = isMoving ? len * 0.48 : mastX;
+          const tipY = isMoving ? -2.9 * mobileScale : -1.5 * mobileScale - mastH;
+          const navSprite = isMoving
+            ? (dir > 0 ? this.starboardLampSprite : this.portLampSprite)
+            : this.warmLampSprite;
+          ctx.globalAlpha = lampVis * 0.62;
+          ctx.drawImage(navSprite, tipX - 5, tipY - 5, 10, 10);
+          ctx.globalAlpha = lampVis * 0.95;
+          ctx.fillStyle = isMoving ? (dir > 0 ? "#b8ffe0" : "#ffc2b8") : "#fff4d6";
+          ctx.fillRect(tipX - 0.8, tipY - 0.8, 1.6, 1.6);
+        }
 
         ctx.restore();
       };
@@ -2301,13 +2890,17 @@ window.Tidepost = window.Tidepost || {};
         ctx.restore();
       }
 
-      // Warm glass lantern room core & subtle halo
-      ctx.save();
-      ctx.globalAlpha = 0.85 * (0.55 + 0.45 * sweepPhase);
-      ctx.drawImage(this.warmLampSprite, lhX - 15, lhTopY - 15, 30, 30);
-      ctx.fillStyle = "#fff6de";
-      ctx.fillRect(lhX - 1.4, lhTopY - 1, 2.8, 2.8);
-      ctx.restore();
+      // Warm glass lantern room core & subtle halo (only lit from dusk through dawn)
+      const lhCoreVis = clamp(Math.max(a.lighthouseAlpha * 2.8, a.villageGlow * 0.9), 0, 1);
+      if (lhCoreVis > 0.04) {
+        ctx.save();
+        ctx.globalAlpha = lhCoreVis * 0.85 * (0.55 + 0.45 * sweepPhase);
+        ctx.drawImage(this.warmLampSprite, lhX - 15, lhTopY - 15, 30, 30);
+        ctx.globalAlpha = lhCoreVis * 0.95;
+        ctx.fillStyle = "#fff6de";
+        ctx.fillRect(lhX - 1.4, lhTopY - 1, 2.8, 2.8);
+        ctx.restore();
+      }
     }
 
     _drawTownWaterReflections(ctx, w, h, horizonY, a) {
@@ -2389,15 +2982,16 @@ window.Tidepost = window.Tidepost || {};
         const bodyH = Math.max(1.8, 13.5 * scale);
 
         // Cached radial glow sprite (ZERO createRadialGradient allocations per frame!)
+        const dayGlow = lerp(1.0, 0.34, a.daylight);
         const glowR = Math.max(3.5, 17 * scale);
         const sprite = this.glowSprites[d.pigment.id] || this.warmLampSprite;
-        ctx.globalAlpha = alpha * 0.58;
+        ctx.globalAlpha = alpha * 0.58 * dayGlow;
         ctx.drawImage(sprite, x - glowR, y - bodyH * 0.4 - glowR, glowR * 2, glowR * 2);
 
         // Delicate water reflection beneath closer distant lanterns (ZERO linear gradients!)
         if (p > 0.26) {
           const reflH = (5 + p * 18) * d.size;
-          ctx.globalAlpha = alpha * 0.26;
+          ctx.globalAlpha = alpha * 0.26 * lerp(1.0, 0.55, a.daylight);
           ctx.strokeStyle = d.pigment.paper;
           ctx.lineWidth = Math.max(1, bodyW * 0.5);
           ctx.beginPath();
@@ -2429,6 +3023,8 @@ window.Tidepost = window.Tidepost || {};
     _drawLantern(ctx, l, horizonY) {
       const w = this.width;
       const h = this.height;
+      const daylight = this.currentAtmo ? this.currentAtmo.daylight : 0;
+      const dayGlow = lerp(1.0, 0.38, daylight);
       const depth = clamp((l.ny * h - horizonY) / (h - horizonY), 0.06, 1);
       const scale = (0.42 + depth * 0.85) * l.scaleOffset;
 
@@ -2471,7 +3067,7 @@ window.Tidepost = window.Tidepost || {};
 
       // 1. Soft Shimmering Vertical Water Reflection (rich luminous column + zero-gradient ripple bands!)
       const reflLen = (46 + depth * 86) * scale * boost;
-      ctx.globalAlpha = alpha * 0.35 * flicker;
+      ctx.globalAlpha = alpha * 0.35 * flicker * lerp(1.0, 0.52, daylight);
       ctx.drawImage(glowSprite, x - bodyW * 0.98, y + baseH * 0.15, bodyW * 1.96, reflLen * 1.08);
 
       const bands = this.isMobile
@@ -2483,7 +3079,7 @@ window.Tidepost = window.Tidepost || {};
         const ry = y + baseH * 0.9 + Math.pow(bf, 1.15) * reflLen;
         const waveShift = Math.sin(this.time * 2.0 + b * 0.9 + l.bobPhase) * (1.8 + bf * 5.2) * scale;
         const segW = bodyW * (0.86 - bf * 0.42) * (0.7 + 0.3 * Math.sin(this.time * 2.8 + b * 1.7));
-        const segAlpha = (1 - bf) * (1 - bf) * 0.35 * flicker * Math.min(1.4, boost);
+        const segAlpha = (1 - bf) * (1 - bf) * 0.35 * flicker * Math.min(1.4, boost) * lerp(1.0, 0.62, daylight);
         if (segAlpha <= 0.01) continue;
         ctx.globalAlpha = alpha * segAlpha;
         ctx.strokeStyle = l.pigment.paper;
@@ -2503,7 +3099,7 @@ window.Tidepost = window.Tidepost || {};
           (isSearchMatch ? 16 : 0) +
           (isSharedSpotlight ? 46 + spotlightPulse * 14 : 0)) *
         scale;
-      const auraCoreAlpha = Math.min(0.86, (0.52 + (isSharedSpotlight ? 0.26 : 0)) * flicker * Math.min(1.55, boost));
+      const auraCoreAlpha = Math.min(0.86, (0.52 + (isSharedSpotlight ? 0.26 : 0)) * flicker * Math.min(1.55, boost) * dayGlow);
       ctx.globalAlpha = alpha * auraCoreAlpha;
       ctx.drawImage(glowSprite, x - glowR, y - bodyH * 0.45 - glowR, glowR * 2, glowR * 2);
       ctx.globalAlpha = alpha;
@@ -2554,7 +3150,7 @@ window.Tidepost = window.Tidepost || {};
 
       // Live flickering candle heart inside translucent mulberry paper
       const flameR = bodyW * 0.44 * flicker;
-      ctx.globalAlpha = alpha * (0.48 + 0.34 * flicker);
+      ctx.globalAlpha = alpha * (0.48 + 0.34 * flicker) * lerp(1.0, 0.55, daylight);
       ctx.drawImage(this.coreSprite, -flameR, -bodyH * 0.4 - flameR, flameR * 2, flameR * 2);
       ctx.globalAlpha = alpha;
 

@@ -101,13 +101,24 @@
   --focus-ring-paper: 2px solid var(--accent-persimmon);
 }
 
-/* Slightly richer glass scrim during brighter First Light phase so text stays crisp */
-[data-atmosphere="first-light"] {
+/* Slightly richer glass scrim during brighter daytime & twilight phases so HUD text stays crisp */
+[data-atmosphere="first-light"],
+[data-atmosphere="sunset"] {
   --ios-glass-bg: rgba(18, 30, 44, 0.48);
   --ios-glass-bg-hover: rgba(24, 39, 56, 0.6);
   --ios-glass-bg-strong: rgba(16, 28, 41, 0.72);
 }
 
-[data-atmosphere="still-mist"] {
+[data-atmosphere="morning"],
+[data-atmosphere="daylight"],
+[data-atmosphere="golden-hour"] {
+  --ios-glass-bg: rgba(14, 28, 44, 0.56);
+  --ios-glass-bg-hover: rgba(18, 35, 54, 0.68);
+  --ios-glass-bg-strong: rgba(12, 24, 38, 0.78);
+  --ios-glass-border: rgba(255, 255, 255, 0.28);
+}
+
+[data-atmosphere="still-mist"],
+[data-atmosphere="pre-dawn"] {
   --ios-glass-bg: rgba(18, 31, 40, 0.44);
 }

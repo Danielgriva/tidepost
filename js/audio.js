@@ -35,10 +35,17 @@ window.Tidepost = window.Tidepost || {};
   ];
 
   const ATMO_AUDIO = {
+    "midnight": { waterFreq: 245, waterGain: 0.026, rainGain: 0.0 },
+    "pre-dawn": { waterFreq: 230, waterGain: 0.026, rainGain: 0.0 },
+    "first-light": { waterFreq: 360, waterGain: 0.025, rainGain: 0.0 },
+    "morning": { waterFreq: 420, waterGain: 0.026, rainGain: 0.0 },
+    "daylight": { waterFreq: 450, waterGain: 0.028, rainGain: 0.0 },
+    "golden-hour": { waterFreq: 380, waterGain: 0.029, rainGain: 0.0 },
+    "sunset": { waterFreq: 330, waterGain: 0.030, rainGain: 0.0 },
     "blue-hour": { waterFreq: 300, waterGain: 0.032, rainGain: 0.0 },
+    "starlight": { waterFreq: 265, waterGain: 0.028, rainGain: 0.0 },
     "soft-rain": { waterFreq: 350, waterGain: 0.028, rainGain: 0.034 },
-    "still-mist": { waterFreq: 220, waterGain: 0.026, rainGain: 0.0 },
-    "first-light": { waterFreq: 390, waterGain: 0.024, rainGain: 0.0 }
+    "still-mist": { waterFreq: 220, waterGain: 0.026, rainGain: 0.0 }
   };
 
   const MAX_ACTIVE_VOICES = 10;
