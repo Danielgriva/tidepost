@@ -386,6 +386,31 @@ window.Tidepost = window.Tidepost || {};
         [1, "rgba(255, 210, 152, 0)"]
       ]);
 
+      // Pre-baked ocean specular sheen sprites for realistic sun & moon water paths (0 per-frame gradients)
+      this.sunDayWaterSprite = this._makeRadialSprite(128, [
+        [0, "rgba(255, 253, 242, 0.85)"],
+        [0.2, "rgba(255, 244, 212, 0.40)"],
+        [0.45, "rgba(224, 238, 250, 0.14)"],
+        [0.72, "rgba(206, 228, 246, 0.035)"],
+        [1, "rgba(200, 224, 244, 0)"]
+      ]);
+
+      this.sunWarmWaterSprite = this._makeRadialSprite(128, [
+        [0, "rgba(255, 236, 182, 0.88)"],
+        [0.2, "rgba(255, 180, 112, 0.42)"],
+        [0.45, "rgba(232, 130, 96, 0.14)"],
+        [0.72, "rgba(210, 114, 98, 0.035)"],
+        [1, "rgba(204, 106, 96, 0)"]
+      ]);
+
+      this.moonWaterSprite = this._makeRadialSprite(128, [
+        [0, "rgba(255, 248, 228, 0.82)"],
+        [0.22, "rgba(216, 228, 244, 0.34)"],
+        [0.48, "rgba(162, 188, 224, 0.11)"],
+        [0.74, "rgba(130, 162, 206, 0.028)"],
+        [1, "rgba(120, 154, 202, 0)"]
+      ]);
+
       // Vertical linear-fade mist sprite (eliminates per-frame createLinearGradient in render())
       const mistC = document.createElement("canvas");
       mistC.width = 4;
@@ -2517,64 +2542,204 @@ window.Tidepost = window.Tidepost || {};
       ctx.restore();
     }
 
-    _drawCelestialWaterGlints(ctx, w, h, horizonY, a, sun, moon) {
-      const glintCount = this.isMobile ? 16 : 24;
+    _drawCelestialReflectionPath(ctx, opts) {
+      const {
+        w,
+        h,
+        horizonY,
+        x,
+        y,
+        elevation,
+        strength,
+        warmth,
+        isSun,
+        outerRgb,
+        coreRgb,
+        sparkleColor,
+        sheenSprite,
+        warmSheenSprite
+      } = opts;
+      if (strength <= 0.015) return;
 
-      // 1. Realistic sunlight specular shimmer path on the ocean tracking sun.x
-      if (sun.visible && a.sunAlpha > 0.05) {
-        const horizonFade = smoothstep((sun.elevation + 0.02) / 0.14);
-        const sunGlintStrength = a.sunAlpha * horizonFade * lerp(0.18, 0.28, sun.warmth);
-        if (sunGlintStrength > 0.01) {
-          ctx.save();
-          ctx.lineCap = "round";
-          const sunGlintRgb = lerpRgb(a.sunColor, [255, 250, 232], 0.35);
-          for (let i = 0; i < glintCount; i++) {
-            const f = i / glintCount;
-            const ry = horizonY + 8 + Math.pow(f, 1.52) * (h - horizonY - 42);
-            const sway =
-              Math.sin(this.time * 0.95 + i * 1.25) * (5 + f * 18) +
-              Math.cos(i * 2.9) * (3 + f * 10);
-            const segW = (12 + f * 52) * (0.38 + 0.62 * Math.abs(Math.sin(this.time * 1.15 + i * 1.5)));
-            const glintAlpha =
-              sunGlintStrength *
-              (1 - f * 0.76) *
-              (0.55 + 0.45 * Math.sin(this.time * 1.6 + i * 2.3));
-            if (glintAlpha <= 0.008) continue;
+      const waterH = h - horizonY;
+      const mobileScale = this.isMobile ? 0.78 : 1;
+      const t = this.time;
 
-            ctx.strokeStyle = rgbStr(sunGlintRgb, glintAlpha);
-            ctx.lineWidth = 1.2 + f * 1.3;
+      // Realistic ridge clearance: dims softly if the orb is partially tucked behind a coastal hill
+      const hillTopY = horizonY - this._hillElevAt(clamp(x / w, 0, 1)) * h;
+      const ridgeClear = lerp(0.24, 1.0, smoothstep((hillTopY + 14 - y) / 34));
+      const vis = strength * ridgeClear;
+      if (vis <= 0.015) return;
+
+      // Grazing Fresnel reflection stretches further across the ocean when sun/moon is low
+      const lowFactor = clamp(1 - Math.max(0, elevation) * 0.9, 0, 1);
+      const pathDepth = waterH * lerp(isSun ? 0.68 : 0.62, isSun ? 0.94 : 0.86, lowFactor);
+      const horizonPoolW = lerp(isSun ? 120 : 88, isSun ? 210 : 138, lowFactor) * mobileScale;
+      const columnW = lerp(isSun ? 132 : 96, isSun ? 230 : 152, lowFactor) * mobileScale;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, horizonY, w, waterH);
+      ctx.clip();
+
+      // Layer 1: Soft diffuse water-surface sheen anchored at the horizon (0 per-frame gradients!)
+      const drawSheen = (sprite, alpha) => {
+        if (!sprite || alpha <= 0.008) return;
+        // Bright compressed entry pool right below the horizon line
+        ctx.globalAlpha = Math.min(0.95, alpha * (isSun ? 0.62 : 0.46));
+        ctx.drawImage(sprite, x - horizonPoolW * 0.5, horizonY - 22, horizonPoolW, 64 * mobileScale);
+        // Elongated specular reflection cone stretching down the water
+        ctx.globalAlpha = Math.min(0.95, alpha * (isSun ? 0.36 : 0.28));
+        ctx.drawImage(sprite, x - columnW * 0.5, horizonY - pathDepth * 0.16, columnW, pathDepth * 1.12);
+      };
+
+      if (isSun && warmSheenSprite) {
+        if (warmth > 0.04) drawSheen(warmSheenSprite, vis * warmth * 1.12);
+        const dayShare = 1 - warmth * 0.62;
+        if (dayShare > 0.04) drawSheen(sheenSprite, vis * dayShare * 0.92);
+      } else {
+        drawSheen(sheenSprite, vis * 0.95);
+      }
+
+      // Layer 2: Perspective-compressed undulating wave-crest ribbons (two-tone soft halo + bright core)
+      const rows = this.isMobile ? (isSun ? 22 : 20) : (isSun ? 36 : 30);
+      const maxConeHalfW = lerp(isSun ? 52 : 36, isSun ? 96 : 64, lowFactor) * mobileScale;
+      const baseAlpha = vis * (isSun ? lerp(0.56, 0.78, warmth) : 0.46);
+      const outerStroke = rgbStr(outerRgb, 1);
+      const coreStroke = rgbStr(coreRgb, 1);
+
+      ctx.lineCap = "round";
+      for (let i = 0; i < rows; i++) {
+        const u = (i + 0.35) / rows;
+        const f = Math.pow(u, 1.72); // tightly packed near horizon, naturally spaced in foreground
+        const ry = horizonY + 2 + f * pathDepth;
+        if (ry > h - 6) break;
+
+        // Traveling swell phase so glints roll organically toward the viewer
+        const swellPhase = t * (isSun ? 1.35 : 0.95) - u * 11.5;
+        const waveMod = 0.55 + 0.45 * Math.sin(swellPhase + i * 1.37);
+        const shimmer = 0.62 + 0.38 * Math.sin(t * (isSun ? 2.2 : 1.5) + i * 2.41);
+        const rowAlpha = baseAlpha * Math.pow(1 - u * 0.84, 1.25) * waveMod * shimmer;
+        if (rowAlpha <= 0.015) continue;
+
+        const coneHalf = (isSun ? 10 : 7) * mobileScale + Math.pow(f, 0.78) * maxConeHalfW;
+        const drift =
+          Math.sin(t * (isSun ? 0.95 : 0.72) + i * 1.18) * (2.5 + f * 16 * mobileScale) +
+          Math.cos(i * 2.73 - t * 0.55) * (1.8 + f * 9 * mobileScale);
+        const segW = coneHalf * lerp(0.92, 0.52, u) * (0.45 + 0.55 * Math.abs(Math.sin(t * 1.1 + i * 1.67)));
+        const lw = (1.1 + f * (isSun ? 2.4 : 1.7)) * mobileScale;
+
+        // Soft tinted water reflection ribbon
+        ctx.globalAlpha = Math.min(0.92, rowAlpha * 0.72);
+        ctx.strokeStyle = outerStroke;
+        ctx.lineWidth = lw * 1.85;
+        ctx.beginPath();
+        ctx.moveTo(x + drift - segW * 0.62, ry);
+        ctx.lineTo(x + drift + segW * 0.62, ry);
+        ctx.stroke();
+
+        // Crisp luminous inner wave-crest core
+        ctx.globalAlpha = Math.min(0.96, rowAlpha * 0.95);
+        ctx.strokeStyle = coreStroke;
+        ctx.lineWidth = lw * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(x + drift - segW * 0.34, ry);
+        ctx.lineTo(x + drift + segW * 0.34, ry);
+        ctx.stroke();
+
+        // In mid-to-foreground water, add a realistic secondary offset wavelet broken by chop
+        if (u > 0.26) {
+          const side = i % 2 === 0 ? 1 : -1;
+          const subOffset = side * (coneHalf * (0.34 + 0.38 * ((i * 0.618) % 1)));
+          const subW = segW * (0.32 + 0.26 * Math.abs(Math.cos(t * 1.25 + i * 2.1)));
+          const subAlpha = rowAlpha * 0.58;
+          if (subAlpha > 0.02) {
+            ctx.globalAlpha = subAlpha;
+            ctx.strokeStyle = outerStroke;
+            ctx.lineWidth = lw * 0.95;
             ctx.beginPath();
-            ctx.moveTo(sun.x + sway - segW * 0.5, ry);
-            ctx.lineTo(sun.x + sway + segW * 0.5, ry);
+            ctx.moveTo(x + drift * 0.65 + subOffset - subW * 0.5, ry + 0.6);
+            ctx.lineTo(x + drift * 0.65 + subOffset + subW * 0.5, ry + 0.6);
             ctx.stroke();
           }
-          ctx.restore();
         }
       }
 
-      // 2. Broken organic specular moonlight glints on dark water tracking moon.x
-      if (moon.visible && a.moonAlpha > 0.08) {
-        const horizonFade = smoothstep((moon.elevation + 0.02) / 0.15);
-        const moonStrength = a.moonAlpha * horizonFade;
-        if (moonStrength > 0.04) {
-          ctx.save();
-          ctx.lineCap = "round";
-          for (let i = 0; i < glintCount; i++) {
-            const f = i / glintCount;
-            const ry = horizonY + 10 + Math.pow(f, 1.55) * (h - horizonY - 48);
-            const sway = Math.sin(this.time * 0.72 + i * 1.15) * (4 + f * 14) + Math.cos(i * 2.7) * (2.5 + f * 8);
-            const segW = (8 + f * 38) * (0.4 + 0.6 * Math.abs(Math.sin(this.time * 0.9 + i * 1.4)));
-            const glintAlpha = moonStrength * (0.095 - f * 0.072) * (0.55 + 0.45 * Math.sin(this.time * 1.3 + i * 2.1));
-            if (glintAlpha <= 0.008) continue;
+      // Layer 3: Crisp specular wave-facet sparkles (brief diamond flashes catching mirror angle)
+      const sparkleCount = this.isMobile ? (isSun ? 14 : 10) : (isSun ? 24 : 16);
+      ctx.fillStyle = sparkleColor;
+      for (let k = 0; k < sparkleCount; k++) {
+        const frac = (k + 0.5) / sparkleCount;
+        const depth = Math.pow(frac, 1.55);
+        const sy = horizonY + 4 + depth * (pathDepth * 0.92);
+        if (sy > h - 10) break;
 
-            ctx.strokeStyle = rgbStr(a.moonColor, glintAlpha);
-            ctx.lineWidth = 1.1 + f * 1.0;
-            ctx.beginPath();
-            ctx.moveTo(moon.x + sway - segW * 0.5, ry);
-            ctx.lineTo(moon.x + sway + segW * 0.5, ry);
-            ctx.stroke();
-          }
-          ctx.restore();
+        // Sharp specular flash curve so each sparkle glints briefly like a real ocean facet
+        const glintPulse = Math.pow(0.5 + 0.5 * Math.sin(t * (isSun ? 2.9 : 1.9) + k * 2.618), 4.5);
+        const spAlpha = vis * (isSun ? 0.92 : 0.72) * glintPulse * (1 - frac * 0.62);
+        if (spAlpha <= 0.04) continue;
+
+        const spread = (6 + Math.pow(depth, 0.8) * maxConeHalfW * 0.85);
+        const lateral = Math.sin(k * 4.37 + t * 0.35) * spread;
+        const sw = (2.4 + depth * (isSun ? 6.2 : 4.2)) * mobileScale;
+        const sh = (1.0 + depth * 0.65) * mobileScale;
+        ctx.globalAlpha = Math.min(1, spAlpha);
+        ctx.fillRect(x + lateral - sw * 0.5, sy - sh * 0.5, sw, sh);
+      }
+
+      ctx.restore();
+    }
+
+    _drawCelestialWaterGlints(ctx, w, h, horizonY, a, sun, moon) {
+      // 1. Realistic sunlight reflection path on the ocean tracking sun.x & solar elevation
+      if (sun.visible && a.sunAlpha > 0.03) {
+        const horizonFade = smoothstep((sun.elevation + 0.03) / 0.14);
+        const sunStrength = a.sunAlpha * horizonFade;
+        if (sunStrength > 0.015) {
+          const outerRgb = lerpRgb(a.sunColor, [255, 198, 128], sun.warmth * 0.55);
+          const coreRgb = lerpRgb([255, 253, 240], [255, 236, 192], sun.warmth * 0.65);
+          this._drawCelestialReflectionPath(ctx, {
+            w,
+            h,
+            horizonY,
+            x: sun.x,
+            y: sun.y,
+            elevation: sun.elevation,
+            strength: sunStrength,
+            warmth: sun.warmth,
+            isSun: true,
+            outerRgb,
+            coreRgb,
+            sparkleColor: sun.warmth > 0.45 ? "#fff1d0" : "#ffffff",
+            sheenSprite: this.sunDayWaterSprite,
+            warmSheenSprite: this.sunWarmWaterSprite
+          });
+        }
+      }
+
+      // 2. Realistic silvery moonlight reflection path on dark water tracking moon.x & lunar elevation
+      if (moon.visible && a.moonAlpha > 0.04) {
+        const horizonFade = smoothstep((moon.elevation + 0.03) / 0.15);
+        const moonStrength = a.moonAlpha * horizonFade;
+        if (moonStrength > 0.02) {
+          const outerRgb = lerpRgb(a.moonColor, [186, 208, 236], 0.35);
+          const coreRgb = lerpRgb(a.moonColor, [255, 252, 244], 0.55);
+          this._drawCelestialReflectionPath(ctx, {
+            w,
+            h,
+            horizonY,
+            x: moon.x,
+            y: moon.y,
+            elevation: moon.elevation,
+            strength: moonStrength,
+            warmth: 0,
+            isSun: false,
+            outerRgb,
+            coreRgb,
+            sparkleColor: "#f8f4e8",
+            sheenSprite: this.moonWaterSprite,
+            warmSheenSprite: null
+          });
         }
       }
 
