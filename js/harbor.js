@@ -1699,7 +1699,7 @@ window.Tidepost = window.Tidepost || {};
 
       this._starfieldKey = key;
 
-      // 1. Pre-rendered subtle diagonal Milky Way dust band (1x CSS resolution — ultra-lightweight!)
+      // 1. Pre-rendered genuine dark-sky Milky Way arch (1x CSS resolution, built ONCE per resize = 1 drawImage!)
       if (!this._milkyWayCanvas) {
         this._milkyWayCanvas = document.createElement("canvas");
       }
@@ -1716,34 +1716,35 @@ window.Tidepost = window.Tidepost || {};
         return (seed - 1) / 2147483646;
       };
 
-      // Galactic plane sweeps gently from lower-left-mid toward upper-right coastal zenith
-      const mwStartX = w * 0.14;
-      const mwStartY = skyH * 0.92;
-      const mwEndX = w * 0.80;
-      const mwEndY = -skyH * 0.08;
+      // Gently curved galactic arch rising from left-mid horizon toward upper-right coastal zenith
+      const mwPoint = (t) => {
+        const x = lerp(w * 0.08, w * 0.86, t);
+        const y = lerp(skyH * 0.98, -skyH * 0.06, t) - Math.sin(t * Math.PI) * skyH * 0.14;
+        return { x, y };
+      };
+      const bandAngle = Math.atan2(-skyH * 1.04, w * 0.78);
 
-      const puffCount = this.isMobile ? 12 : 18;
-      for (let i = 0; i < puffCount; i++) {
-        const t = (i + 0.35 + (rand() - 0.5) * 0.35) / puffCount;
-        const px = lerp(mwStartX, mwEndX, t) + (rand() - 0.5) * w * 0.055;
-        const py = lerp(mwStartY, mwEndY, t) + (rand() - 0.5) * skyH * 0.08;
-        const rx = w * (0.065 + rand() * 0.065);
-        const ry = skyH * (0.14 + rand() * 0.12);
-        const ext = smoothstep(1 - clamp(py / skyH, 0, 1) * 0.92);
-        const puffAlpha = (0.026 + rand() * 0.024) * ext;
-        if (puffAlpha <= 0.003) continue;
+      // Layer A: Broad soft outer galactic sapphire-indigo haze
+      const outerPuffs = this.isMobile ? 16 : 24;
+      for (let i = 0; i < outerPuffs; i++) {
+        const t = (i + 0.3 + (rand() - 0.5) * 0.35) / outerPuffs;
+        const pt = mwPoint(t);
+        const px = pt.x + (rand() - 0.5) * w * 0.04;
+        const py = pt.y + (rand() - 0.5) * skyH * 0.06;
+        const rx = w * (0.085 + rand() * 0.065);
+        const ry = skyH * (0.16 + rand() * 0.11);
+        const ext = smoothstep(1 - clamp(py / skyH, 0, 1) * 0.94);
+        const alpha = (0.065 + rand() * 0.045) * ext;
+        if (alpha <= 0.005) continue;
 
         mw.save();
         mw.translate(px, py);
-        mw.rotate(-0.56);
+        mw.rotate(bandAngle + (rand() - 0.5) * 0.18);
         mw.scale(1, ry / Math.max(1, rx));
         const g = mw.createRadialGradient(0, 0, 0, 0, 0, rx);
-        const warmDust = i % 3 === 0;
-        g.addColorStop(0, warmDust
-          ? `rgba(214, 212, 232, ${puffAlpha.toFixed(3)})`
-          : `rgba(176, 206, 242, ${puffAlpha.toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(148, 178, 222, ${(puffAlpha * 0.42).toFixed(3)})`);
-        g.addColorStop(1, "rgba(120, 152, 204, 0)");
+        g.addColorStop(0, `rgba(136, 174, 228, ${alpha.toFixed(3)})`);
+        g.addColorStop(0.48, `rgba(104, 138, 198, ${(alpha * 0.48).toFixed(3)})`);
+        g.addColorStop(1, "rgba(80, 112, 174, 0)");
         mw.fillStyle = g;
         mw.beginPath();
         mw.arc(0, 0, rx, 0, Math.PI * 2);
@@ -1751,20 +1752,97 @@ window.Tidepost = window.Tidepost || {};
         mw.restore();
       }
 
-      // Fine stardust micro-stars concentrated along the Milky Way core
-      const dustStars = this.isMobile ? 85 : 150;
+      // Layer B: Luminous irregular galactic star-clouds (warmer golden-ivory near lower core, silver-blue higher up)
+      const cloudPuffs = this.isMobile ? 22 : 34;
+      for (let i = 0; i < cloudPuffs; i++) {
+        const t = (i + 0.25 + (rand() - 0.5) * 0.45) / cloudPuffs;
+        const pt = mwPoint(t);
+        // Slightly cluster along twin galactic banks offset from the central dust rift
+        const bank = (rand() > 0.5 ? 1 : -1) * (0.012 + rand() * 0.028);
+        const px = pt.x + bank * w + (rand() - 0.5) * w * 0.025;
+        const py = pt.y - bank * skyH * 0.7 + (rand() - 0.5) * skyH * 0.04;
+        const rx = w * (0.042 + rand() * 0.048);
+        const ry = skyH * (0.075 + rand() * 0.068);
+        const ext = smoothstep(1 - clamp(py / skyH, 0, 1) * 0.94);
+        // Galactic bulge is subtly richer in the lower-to-mid stretch (t ~ 0.18..0.62)
+        const coreBoost = 0.78 + 0.42 * Math.sin(clamp((t - 0.05) / 0.85, 0, 1) * Math.PI);
+        const alpha = (0.058 + rand() * 0.052) * ext * coreBoost;
+        if (alpha <= 0.005) continue;
+
+        const warmCore = t < 0.58 && rand() < 0.62;
+        mw.save();
+        mw.translate(px, py);
+        mw.rotate(bandAngle + (rand() - 0.5) * 0.35);
+        mw.scale(1, ry / Math.max(1, rx));
+        const g = mw.createRadialGradient(0, 0, 0, 0, 0, rx);
+        if (warmCore) {
+          g.addColorStop(0, `rgba(246, 232, 212, ${alpha.toFixed(3)})`);
+          g.addColorStop(0.45, `rgba(202, 206, 232, ${(alpha * 0.52).toFixed(3)})`);
+          g.addColorStop(1, "rgba(150, 174, 216, 0)");
+        } else {
+          g.addColorStop(0, `rgba(218, 234, 255, ${alpha.toFixed(3)})`);
+          g.addColorStop(0.48, `rgba(166, 194, 238, ${(alpha * 0.48).toFixed(3)})`);
+          g.addColorStop(1, "rgba(128, 160, 214, 0)");
+        }
+        mw.fillStyle = g;
+        mw.beginPath();
+        mw.arc(0, 0, rx, 0, Math.PI * 2);
+        mw.fill();
+        mw.restore();
+      }
+
+      // Layer C: Authentic Great Rift dark cosmic dust lane weaving softly down the center spine
+      mw.save();
+      mw.globalCompositeOperation = "destination-out";
+      const riftPuffs = this.isMobile ? 16 : 24;
+      for (let i = 0; i < riftPuffs; i++) {
+        const t = 0.08 + (i / riftPuffs) * 0.84 + (rand() - 0.5) * 0.03;
+        const pt = mwPoint(t);
+        const wiggle = Math.sin(t * 14) * w * 0.008;
+        const px = pt.x + wiggle + (rand() - 0.5) * w * 0.012;
+        const py = pt.y + (rand() - 0.5) * skyH * 0.025;
+        const rx = w * (0.022 + rand() * 0.024);
+        const ry = skyH * (0.026 + rand() * 0.028);
+        const cutAlpha = 0.24 + rand() * 0.22;
+
+        mw.save();
+        mw.translate(px, py);
+        mw.rotate(bandAngle + (rand() - 0.5) * 0.3);
+        mw.scale(1, ry / Math.max(1, rx));
+        const g = mw.createRadialGradient(0, 0, 0, 0, 0, rx);
+        g.addColorStop(0, `rgba(0, 0, 0, ${cutAlpha.toFixed(2)})`);
+        g.addColorStop(0.55, `rgba(0, 0, 0, ${(cutAlpha * 0.45).toFixed(2)})`);
+        g.addColorStop(1, "rgba(0, 0, 0, 0)");
+        mw.fillStyle = g;
+        mw.beginPath();
+        mw.arc(0, 0, rx, 0, Math.PI * 2);
+        mw.fill();
+        mw.restore();
+      }
+      mw.restore();
+
+      // Layer D: Rich fine Milky Way stardust micro-stars sparkling densely along the galactic arch
+      const dustStars = this.isMobile ? 210 : 380;
       for (let i = 0; i < dustStars; i++) {
         const t = rand();
-        const spread = (rand() + rand() - 1) * 0.11;
-        const sx = lerp(mwStartX, mwEndX, t) + spread * w;
-        const sy = lerp(mwStartY, mwEndY, t) + spread * skyH * 0.9;
-        if (sx < 0 || sx > w || sy < 0 || sy > skyH * 0.94) continue;
+        const pt = mwPoint(t);
+        // Gaussian-like cross-section around the galactic arch
+        const spread = (rand() + rand() + rand() - 1.5) * 0.068;
+        const sx = pt.x + spread * w;
+        const sy = pt.y - spread * skyH * 0.65 + (rand() - 0.5) * skyH * 0.09;
+        if (sx < 0 || sx > w || sy < 0 || sy > skyH * 0.95) continue;
         const ext = smoothstep(1 - sy / (skyH * 0.96));
-        const aVal = (0.16 + Math.pow(rand(), 2) * 0.42) * ext;
-        const sz = 0.65 + rand() * 0.65;
-        mw.fillStyle = rand() > 0.35
-          ? `rgba(218, 234, 255, ${aVal.toFixed(2)})`
-          : `rgba(248, 238, 222, ${aVal.toFixed(2)})`;
+        // Slightly dimmer right inside the dark central dust rift
+        const riftAtten = Math.abs(spread) < 0.011 ? 0.58 : 1.0;
+        const aVal = (0.18 + Math.pow(rand(), 1.9) * 0.54) * ext * riftAtten;
+        if (aVal < 0.05) continue;
+        const sz = 0.6 + Math.pow(rand(), 2.2) * 0.9;
+        const cPick = rand();
+        mw.fillStyle = cPick < 0.52
+          ? `rgba(214, 232, 255, ${aVal.toFixed(2)})`
+          : cPick < 0.84
+            ? `rgba(246, 248, 255, ${aVal.toFixed(2)})`
+            : `rgba(255, 236, 206, ${aVal.toFixed(2)})`;
         mw.fillRect(sx, sy, sz, sz);
       }
 
